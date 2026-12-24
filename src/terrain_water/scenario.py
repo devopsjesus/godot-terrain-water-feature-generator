@@ -34,17 +34,14 @@ class Scenario:
     outlet_width_m: float = 8.0
     weir_coefficient_m_half_per_second: float = 1.7
     channel_threshold_area_m2: float = 100000.0
-    terrain_template: str = "valley_lake"
 
     def __post_init__(self) -> None:
-        if self.terrain_template not in ("valley_lake", "floodplain_oxbow"):
-            raise ValueError("terrain_template must be valley_lake or floodplain_oxbow")
         for name in ("seed", "evolution_steps"):
             value = getattr(self, name)
             if type(value) is not int or value < 0:
                 raise ValueError(f"{name} must be a nonnegative integer")
         for field in fields(self):
-            if field.name in ("seed", "evolution_steps", "terrain_template"):
+            if field.name in ("seed", "evolution_steps"):
                 continue
             value = getattr(self, field.name)
             if type(value) not in (int, float) or not math.isfinite(value):

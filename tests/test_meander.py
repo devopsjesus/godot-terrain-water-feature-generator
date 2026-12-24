@@ -36,7 +36,7 @@ def test_crop_rejects_repeated_boundary_crossings_instead_of_joining_them():
 
 
 def test_reconstruction_retains_history_but_does_not_invent_off_channel_water(monkeypatch):
-    model = pytest.importorskip("meanderpy")
+    model = meander._model()
     monkeypatch.setattr(meander, "SIZE_M", 100.0)
     old = np.array([[0, 20, 0], [100, 20, 0]], dtype=float)
     final = np.array([[0, 80, 0], [100, 80, 0]], dtype=float)
@@ -67,13 +67,13 @@ def test_missing_transitive_model_dependency_has_install_guidance(monkeypatch):
         raise ModuleNotFoundError("No module named h5py", name="h5py")
 
     monkeypatch.setattr(importlib, "import_module", missing)
-    with pytest.raises(RuntimeError, match=r"h5py.*\.\[meander\]"):
+    with pytest.raises(RuntimeError, match=r"h5py.*build_landlab\.py"):
         meander._model()
 
 
 @pytest.fixture
 def small_model(monkeypatch):
-    model = pytest.importorskip("meanderpy")
+    model = meander._model()
     monkeypatch.setattr(meander, "_model", lambda: model)
     monkeypatch.setattr(meander, "SIZE_M", 64.0)
     history = [

@@ -16,18 +16,6 @@ def main() -> None:
     )
     generate.add_argument("--config", type=Path, help="JSON scenario; omitted fields use defaults")
     generate.add_argument("--output", type=Path, required=True, help="New result directory")
-    refine = commands.add_parser("refine", help="Run a one-way full-momentum local reach")
-    refine.add_argument("--source", type=Path, required=True, help="Regional result directory")
-    refine.add_argument("--config", type=Path, required=True, help="JSON reach configuration")
-    refine.add_argument("--output", type=Path, required=True, help="New local result directory")
-    rivers = commands.add_parser(
-        "rivers", help="Shape physics-informed procedural rivers; not a physical simulation"
-    )
-    rivers.add_argument("--source", type=Path, required=True, help="Regional result directory")
-    rivers.add_argument("--config", type=Path, help="JSON procedural river style")
-    rivers.add_argument(
-        "--output", type=Path, required=True, help="New procedural result directory"
-    )
     meander = commands.add_parser(
         "meander", help="Evolve a main river with optional terrain-coupled tributaries",
     )
@@ -73,31 +61,6 @@ def main() -> None:
             parser.exit(1, f"Godot export failed: {error}\n")
         print(json.dumps({"output": str(args.output.resolve()), **report["diagnostics"]}, indent=2))
         return
-    if args.command == "rivers":
-        from terrain_water.procedural import RiverStyle, generate_rivers
-
-        try:
-            style = RiverStyle.load(args.config) if args.config else RiverStyle()
-            result = generate_rivers(args.source, style, args.output)
-        except (ValueError, RuntimeError, OSError) as error:
-            parser.exit(1, f"Procedural rivers failed: {error}\n")
-        print(json.dumps({
-            "output": str(args.output.resolve()),
-            "validation_status": result["validation_status"], **result["diagnostics"],
-        }, indent=2))
-        return
-    if args.command == "refine":
-        from terrain_water.refinement import Reach, refine
-
-        try:
-            result = refine(args.source, Reach.load(args.config), args.output)
-        except (ValueError, RuntimeError, OSError) as error:
-            parser.exit(1, f"Refinement failed: {error}\n")
-        print(json.dumps({
-            "output": str(args.output.resolve()),
-            "validation_status": result["validation_status"], **result["diagnostics"],
-        }, indent=2))
-        return
     if args.command == "generate":
         from terrain_water.export import export_result
         from terrain_water.scenario import Scenario
@@ -120,16 +83,9 @@ def main() -> None:
     grid = RasterModelGrid((5, 5), xy_spacing=8.0)
     grid.add_field("topographic__elevation", grid.x_of_node + grid.y_of_node, at="node")
     FlowAccumulator(grid, flow_director="D8").run_one_step()
-    from terrain_water.hydraulics import evolve_checked, rectangular_domain
+    from terrain_water.meander import _model
 
-    domain = rectangular_domain(2, 2, 2, 2)
-    from anuga import Reflective_boundary
-
-    domain.set_quantity("elevation", 0)
-    domain.set_quantity("stage", 1)
-    wall = Reflective_boundary(domain)
-    domain.set_boundary({tag: wall for tag in domain.get_boundary_tags()})
-    evolve_checked(domain, 0.1, 0.1)
+    _model()
     print(
         json.dumps(
             {
@@ -137,10 +93,9 @@ def main() -> None:
                 "platform": platform.system(),
                 "architecture": platform.machine(),
                 "landlab": version("landlab"),
-                "anuga": version("anuga"),
+                "meanderpy": version("meanderpy"),
                 "numpy": version("numpy"),
                 "native_flow_routing": "passed",
-                "native_full_momentum_cpu": "passed",
             },
             indent=2,
         )

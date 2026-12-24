@@ -34,8 +34,6 @@ def export_result(result: Result, output: Path) -> None:
             "lake_id": grid.at_node["lake__id"],
             "node_status": grid.status_at_node,
         }
-        if "landform__wetland_candidate_weight" in grid.at_node:
-            arrays["wetland_candidate_weight"] = grid.at_node["landform__wetland_candidate_weight"]
         arrays = {
             key: value.reshape(grid.shape).astype(
                 "<i8" if np.issubdtype(value.dtype, np.integer) else "<f8"
@@ -61,7 +59,7 @@ def export_result(result: Result, output: Path) -> None:
             "model": (
                 "SPACE catchment evolution + fixed-terrain level-pool lake replay"
                 if result.scenario.evolution_steps else
-                "Procedural terrain template + drainage routing + level-pool lake replay"
+                "Initial terrain + drainage routing + level-pool lake replay"
             ),
             "scenario": result.scenario.to_dict(),
             "diagnostics": result.diagnostics,

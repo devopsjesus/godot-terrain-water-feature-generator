@@ -62,4 +62,5 @@ def test_doctor_command_runs_outside_project_directory(tmp_path):
     )
     report = json.loads(result.stdout)
     assert report["landlab"] == "2.12.0"
+    assert report["meanderpy"] == "0.2.0"
     assert report["native_flow_routing"] == "passed"

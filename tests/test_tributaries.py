@@ -2,6 +2,7 @@ import numpy as np
 import pytest
 
 from terrain_water.tributaries import (
+    _intersects,
     _paths,
     carve_tributaries,
     network_water_fields,
@@ -67,3 +68,15 @@ def test_wet_component_alone_does_not_hide_a_dry_reach():
     feature = {"id": 9, "points_xy_m": [[0, 4], [4, 4]]}
     with pytest.raises(RuntimeError, match="Dry gap.*9"):
         network_water_fields(bed, water, [feature], 1)
+
+
+def test_crossing_guard_distinguishes_crossings_from_shared_junctions():
+    a = {"xy": np.array([[0., 0.], [1., 1.]]), "start_node": 0, "end_node": 1}
+    b = {"xy": np.array([[0., 1.], [1., 0.]]), "start_node": 2, "end_node": 3}
+    assert _intersects([a, b])
+    b = {"xy": np.array([[1., 1.], [2., 0.]]), "start_node": 1, "end_node": 3}
+    assert not _intersects([a, b])
+    b = {"xy": np.array([[0.5, 0.5], [2., 2.]]), "start_node": 2, "end_node": 3}
+    assert _intersects([a, b])
+    b = {"xy": np.array([[1., 1.], [2., 2.]]), "start_node": 2, "end_node": 3}
+    assert _intersects([a, b])

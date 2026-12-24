@@ -23,11 +23,11 @@ def _model():
         model = importlib.import_module("meanderpy")
     except ModuleNotFoundError as error:
         raise RuntimeError(
-            f"Missing optional model dependency {error.name!r}; "
-            'install the project with pip install -e ".[meander]"'
+            f"Missing model dependency {error.name!r}; "
+            "create the environment.yml environment and run python tools/build_landlab.py"
         ) from error
     if version("meanderpy") != "0.2.0":
-        raise RuntimeError("This experimental command requires meanderpy 0.2.0")
+        raise RuntimeError("Meander generation requires meanderpy 0.2.0")
     return model
 
 

@@ -10,7 +10,6 @@ from landlab.components import (
     SpaceLargeScaleEroder,
 )
 from scipy.ndimage import gaussian_filter
-from scipy.spatial import cKDTree
 
 from terrain_water.lake import Lake
 from terrain_water.scenario import SECONDS_PER_YEAR, Scenario
@@ -23,66 +22,6 @@ class Result:
     initial_elevation: np.ndarray
     lakes: list[dict]
     diagnostics: dict
-
-
-def _floodplain_landforms(
-    scenario: Scenario, x: np.ndarray, y: np.ndarray, perturbation: np.ndarray,
-) -> tuple[np.ndarray, np.ndarray]:
-    rng = np.random.default_rng(scenario.seed)
-    phase = rng.uniform(-0.7, 0.7)
-    amplitude = rng.uniform(0.055, 0.085)
-    side = rng.choice((-1, 1))
-
-    def center(t):
-        return 0.5 + np.sin(np.pi * t) * (
-            amplitude * np.sin(2 * np.pi * 1.4 * t + phase)
-            + 0.018 * np.sin(2 * np.pi * 2.8 * t - phase)
-        )
-
-    distance = np.abs(x - center(y))
-    elevation = (
-        scenario.regional_slope * y * scenario.size_m
-        + scenario.ridge_height_m * (np.maximum(distance - 0.22, 0) / 0.28)**2
-        + 0.7 * distance
-        + 0.22 * np.exp(-((distance - 0.025) / 0.009)**2) * np.sin(3 * np.pi * y)**2
-        # A flat invert prevents grid-phase ripples from becoming artificial ponds.
-        - 1.4 * np.exp(-(np.maximum(distance - 0.003, 0) / 0.005)**4)
-        + scenario.roughness_m * perturbation * (1 - np.exp(-(distance / 0.015)**4))
-    )
-    wetland = np.zeros_like(elevation)
-    for location, bank in ((0.24, -side), (0.72, side), (0.85, -side)):
-        across = x - center(y) - bank * rng.uniform(0.05, 0.09)
-        swale = np.exp(-(across / 0.025)**2 - ((y - location) / 0.12)**2)
-        elevation -= 0.22 * swale
-        wetland = np.maximum(wetland, swale)
-
-    lake_y = rng.uniform(0.48, 0.57)
-    lake_x = center(lake_y) + side * rng.uniform(0.13, 0.16)
-    theta = np.linspace(-1.7, 1.7, 257)
-    oxbow = np.column_stack((
-        lake_x + side * 0.045 * np.cos(theta),
-        lake_y + 0.085 * np.sin(theta),
-    ))
-    points = np.column_stack((x, y))
-    lake_distance, _ = cKDTree(oxbow).query(points)
-    elevation -= scenario.inherited_basin_depth_m * np.exp(-(lake_distance / 0.018)**2)
-    wetland = np.maximum(
-        wetland, np.exp(-((lake_distance - 0.028) / 0.012)**2),
-    )
-
-    start = oxbow[0]
-    end_y = start[1] - 0.07
-    end = np.array([center(end_y), end_y])
-    vector = end - start
-    t = np.clip((points - start) @ vector / (vector @ vector), 0, 1)
-    connector_distance = np.linalg.norm(points - start - t[:, None] * vector, axis=1)
-    floor = (
-        (scenario.regional_slope * start[1] * scenario.size_m - 0.65) * (1 - t)
-        + (scenario.regional_slope * end_y * scenario.size_m - 1.4) * t
-    )
-    notch = floor + 1.2 * (connector_distance / 0.005)**4
-    elevation = np.minimum(elevation, notch)
-    return elevation, wetland
 
 
 def initial_grid(scenario: Scenario) -> RasterModelGrid:
@@ -104,9 +43,6 @@ def initial_grid(scenario: Scenario) -> RasterModelGrid:
         * np.exp(-((x - 0.5) / 0.16) ** 2 - ((y - 0.45) / 0.16) ** 2)
         + scenario.roughness_m * perturbation
     )
-    if scenario.terrain_template == "floodplain_oxbow":
-        elevation, wetland = _floodplain_landforms(scenario, x, y, perturbation)
-        grid.add_field("landform__wetland_candidate_weight", wetland, at="node")
     grid.add_field("topographic__elevation", elevation, at="node")
     grid.add_field(
         "bedrock__elevation", elevation - scenario.initial_alluvium_m, at="node"
@@ -211,7 +147,6 @@ def simulate(scenario: Scenario) -> Result:
     return Result(
         scenario, grid, initial, lake_records,
         {
-            "terrain_template": scenario.terrain_template,
             "evolution_years": scenario.evolution_steps * scenario.evolution_step_years,
             "active_catchment_area_m2": float(len(grid.core_nodes) * grid.dx**2),
             "solid_boundary_export_m3": exported_solid,

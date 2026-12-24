@@ -14,12 +14,8 @@ dependencies = [
     "numpy>=2.0,<3",
     "scipy>=1.13,<2",
     "matplotlib>=3.8,<4",
-    "anuga==4.2.0",
-]
-
-[project.optional-dependencies]
-meander = [
     "meanderpy==0.2.0",
+    # meanderpy imports h5py without declaring it, and uses an API removed in scikit-image 0.27.
     "h5py>=3.11,<4",
     "scikit-image>=0.25,<0.27",
     "Pillow>=10",
@@ -40,6 +36,7 @@ testpaths = ["tests"]
 [tool.ruff]
 target-version = "py312"
 line-length = 100
+extend-exclude = ["parked"]
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "UP", "B"]

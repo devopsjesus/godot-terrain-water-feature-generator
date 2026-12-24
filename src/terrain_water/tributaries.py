@@ -4,7 +4,56 @@ import numpy as np
 from scipy.ndimage import gaussian_filter1d, map_coordinates
 from scipy.spatial import cKDTree
 
-from terrain_water.procedural import _intersects
+
+def _cross(a: np.ndarray, b: np.ndarray) -> np.ndarray:
+    return a[..., 0] * b[..., 1] - a[..., 1] * b[..., 0]
+
+
+def _intersects(reaches: list[dict]) -> bool:
+    """Return whether any reaches meet anywhere other than a shared end node."""
+    starts = np.concatenate([r["xy"][:-1] for r in reaches])
+    ends = np.concatenate([r["xy"][1:] for r in reaches])
+    owners = np.concatenate([np.full(len(r["xy"]) - 1, i) for i, r in enumerate(reaches)])
+    local = np.concatenate([np.arange(len(r["xy"]) - 1) for r in reaches])
+    vectors = ends - starts
+    lengths = np.linalg.norm(vectors, axis=1)
+    if np.any(lengths < 1e-9):
+        return True
+    pairs = cKDTree((starts + ends) / 2).query_pairs(float(lengths.max()), output_type="ndarray")
+    if not len(pairs):
+        return False
+    a, b = pairs.T
+    pairs = pairs[~((owners[a] == owners[b]) & (np.abs(local[a] - local[b]) <= 1))]
+    for a, b in pairs:
+        denominator = _cross(vectors[a], vectors[b])
+        delta = starts[b] - starts[a]
+        if abs(denominator) < 1e-10:
+            if abs(_cross(delta, vectors[a])) > 1e-8:
+                continue
+            t = np.dot(delta, vectors[a]) / lengths[a] ** 2
+            u = t + np.dot(vectors[b], vectors[a]) / lengths[a] ** 2
+            overlap = min(1, max(t, u)) - max(0, min(t, u))
+            if overlap > 1e-8:
+                return True
+            if overlap < -1e-8:
+                continue
+            point = starts[a] + np.clip(max(0, min(t, u)), 0, 1) * vectors[a]
+        else:
+            t = _cross(delta, vectors[b]) / denominator
+            u = _cross(delta, vectors[a]) / denominator
+            if not (-1e-8 <= t <= 1 + 1e-8 and -1e-8 <= u <= 1 + 1e-8):
+                continue
+            point = starts[a] + t * vectors[a]
+        first, second = reaches[owners[a]], reaches[owners[b]]
+        shared = set((first["start_node"], first["end_node"])) & set((
+            second["start_node"], second["end_node"],
+        ))
+        if not any(
+            np.linalg.norm(point - first["xy"][0 if node == first["start_node"] else -1])
+            < 1e-7 for node in shared
+        ):
+            return True
+    return False
 
 
 def _projection(point, xy):

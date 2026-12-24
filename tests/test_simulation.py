@@ -13,7 +13,7 @@ from landlab.components import FlowAccumulator, OverlandFlow
 from terrain_water.export import export_result
 from terrain_water.lake import Lake
 from terrain_water.scenario import Scenario
-from terrain_water.simulation import _route_lakes, initial_grid, simulate
+from terrain_water.simulation import _route_lakes, simulate
 
 
 def test_hypsometry_and_outlet_activation():
@@ -57,7 +57,6 @@ def test_reservoir_dry_and_still_water_and_timestep_convergence():
         {"spacing_m": 0}, {"size_m": 101.0}, {"seed": True},
         {"evolution_steps": 1.5}, {"sediment_porosity": 1.0},
         {"snapshot_days": float("nan")}, {"initial_lake_capacity_fraction": 2.0},
-        {"terrain_template": "unknown"}, {"terrain_template": True},
     ],
 )
 def test_invalid_scenarios_fail_explicitly(values):
@@ -70,69 +69,6 @@ def test_unknown_configuration_field_fails(tmp_path):
     config.write_text('{"spacing": 8}', encoding="utf-8")
     with pytest.raises(ValueError, match="Unknown"):
         Scenario.load(config)
-
-
-def test_floodplain_template_is_seeded_and_has_off_channel_lake_and_wetland_shelves():
-    scenario = Scenario.load(Path(__file__).parents[1] / "examples" / "floodplain-oxbow.json")
-    grid = initial_grid(scenario)
-    again = initial_grid(scenario)
-    z = grid.at_node["topographic__elevation"].reshape(grid.shape)
-    np.testing.assert_array_equal(z.ravel(), again.at_node["topographic__elevation"])
-    changed = initial_grid(replace(scenario, seed=18))
-    assert not np.array_equal(z.ravel(), changed.at_node["topographic__elevation"])
-    wetland = grid.at_node["landform__wetland_candidate_weight"]
-    assert np.all((wetland >= 0) & (wetland <= 1))
-    assert np.count_nonzero(wetland > 0.5) * grid.dx**2 > 100000
-    result = simulate(scenario)
-    assert result.diagnostics["evolution_years"] == 0
-    np.testing.assert_array_equal(
-        result.initial_elevation, result.grid.at_node["topographic__elevation"],
-    )
-    dominant = max(result.lakes, key=lambda lake: lake["storage_m3"])
-    lake = result.grid.at_node["lake__id"] == dominant["id"]
-    wet = lake & (result.grid.at_node["lake__water_depth"] > 0)
-    assert wet.sum() * grid.dx**2 > 10000
-    # Compare against the main corridor at the same latitude, not the map center.
-    row = int(round(np.mean(np.where(wet.reshape(grid.shape))[0])))
-    main_bed = np.where(lake.reshape(grid.shape)[row], np.inf, z[row])
-    main_column = np.argmin(main_bed[int(0.35 * grid.shape[1]):int(0.65 * grid.shape[1])])
-    main_column += int(0.35 * grid.shape[1])
-    assert abs(np.mean(np.where(wet.reshape(grid.shape))[1]) - main_column) * grid.dx > 300
-    assert result.diagnostics["water"]["budget_residual_m3"] == pytest.approx(0, abs=1e-5)
-    assert dominant["outflow_m3"] > 0
-    upstream = int(0.9 * grid.shape[0])
-    main_column = np.argmin(z[upstream, int(0.35 * grid.shape[1]):int(0.65 * grid.shape[1])])
-    main_column += int(0.35 * grid.shape[1])
-    node = upstream * grid.shape[1] + int(main_column)
-    receivers = result.grid.at_node["flow__receiver_node"]
-    visited = set()
-    while node not in visited:
-        visited.add(node)
-        assert result.grid.at_node["lake__id"][node] < 0
-        if receivers[node] == node:
-            break
-        node = int(receivers[node])
-    assert result.grid.status_at_node[node] == grid.BC_NODE_IS_FIXED_VALUE
-
-
-def test_wetland_candidates_survive_regional_and_river_exports(tmp_path):
-    from terrain_water.procedural import RiverStyle, generate_rivers
-
-    scenario = Scenario(
-        terrain_template="floodplain_oxbow", size_m=512, spacing_m=8,
-        evolution_steps=0, regional_slope=0.0008, ridge_height_m=10,
-        inherited_basin_depth_m=2.8, roughness_m=0, snapshot_days=1,
-        channel_threshold_area_m2=8000,
-    )
-    result = simulate(scenario)
-    source, output = tmp_path / "source", tmp_path / "rivers"
-    export_result(result, source)
-    report = generate_rivers(source, RiverStyle(spacing_m=8, reference_width_m=32), output)
-    with np.load(source / "fields.npz") as before, np.load(output / "fields.npz") as after:
-        np.testing.assert_array_equal(
-            before["wetland_candidate_weight"], after["wetland_candidate_weight"],
-        )
-    assert "wetland_candidate_weight" in report["fields"]
 
 
 @pytest.fixture(scope="module")

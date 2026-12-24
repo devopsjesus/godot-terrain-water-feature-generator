@@ -12,7 +12,11 @@ dependencies:
   - cmake
   - ninja
   - numpy>=2,<3
-  - anuga=4.2.0
+  - numba
+  - h5py>=3.11,<4
+  - scikit-image>=0.25,<0.27
+  - pillow>=10
+  - tqdm
   - bmipy
   - matplotlib-base
   - netcdf4

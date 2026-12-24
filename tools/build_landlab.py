@@ -26,6 +26,12 @@ SOURCES = (
         "v2.12.0",
         "1cc25c777dc73c1fe83645f1f1c6356f82ff56d6",
     ),
+    (
+        "meanderpy",
+        "https://github.com/zsylvester/meanderpy.git",
+        "v0.2.0",
+        "0b836b4896ced7e70aab6d81972d81bc72e86d57",
+    ),
 )
 
 
@@ -115,7 +121,7 @@ def main() -> None:
     env["LANDLAB_BUILD_CPU_COUNT"] = str(args.jobs)
     env["LANDLAB_BUILD_RELEASE"] = "1"
     env["PIP_NO_INDEX"] = "1"
-    for name in ("requireit", "py-richdem", "landlab"):
+    for name in ("requireit", "py-richdem", "landlab", "meanderpy"):
         install(sources[name], env)
     run(sys.executable, "-m", "pip", "check")
     run(
