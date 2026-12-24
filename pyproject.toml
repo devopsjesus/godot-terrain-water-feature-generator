@@ -1,0 +1,45 @@
+[build-system]
+requires = ["hatchling>=1.27,<2"]
+build-backend = "hatchling.build"
+
+[project]
+name = "terrain-water-features"
+version = "0.1.0"
+description = "Offline, simulation-driven terrain and water-feature generation."
+readme = "README.md"
+requires-python = ">=3.12,<3.13"
+license = "MIT"
+dependencies = [
+    "landlab==2.12.0",
+    "numpy>=2.0,<3",
+    "scipy>=1.13,<2",
+    "matplotlib>=3.8,<4",
+    "anuga==4.2.0",
+]
+
+[project.optional-dependencies]
+meander = [
+    "meanderpy==0.2.0",
+    "h5py>=3.11,<4",
+    "scikit-image>=0.25,<0.27",
+    "Pillow>=10",
+]
+
+[project.scripts]
+terrain-water = "terrain_water.cli:main"
+
+[dependency-groups]
+dev = ["pytest>=8,<10", "ruff>=0.11,<1"]
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/terrain_water"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+
+[tool.ruff]
+target-version = "py312"
+line-length = 100
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B"]

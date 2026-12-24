@@ -1,0 +1,15 @@
+{
+  "bounds_m": [1956, 100, 2052, 260],
+  "inlet_side": "top",
+  "inflow_m3_s": 0.45,
+  "outlet_stage_m": 3.3,
+  "initial_stage_m": 3.3,
+  "spacing_m": 2.0,
+  "inlet_buffer_m": 4.0,
+  "duration_s": 1800.0,
+  "check_interval_s": 0.5,
+  "manning_n": 0.035,
+  "sediment_diameter_m": 0.0003,
+  "inflow_solid_fraction": 0.00001,
+  "max_bed_change_m": 0.05
+}

@@ -1,0 +1,28 @@
+name: terrain-water
+channels:
+  - conda-forge
+  - nodefaults
+dependencies:
+  - python=3.12
+  - pip
+  - setuptools
+  - wheel
+  - cython
+  - pybind11
+  - cmake
+  - ninja
+  - numpy>=2,<3
+  - anuga=4.2.0
+  - bmipy
+  - matplotlib-base
+  - netcdf4
+  - pyyaml
+  - pyshp!=2.3.0
+  - rich-click
+  - scipy
+  - statsmodels
+  - pandas
+  - xarray
+  - pytest
+  - ruff
+  - hatchling

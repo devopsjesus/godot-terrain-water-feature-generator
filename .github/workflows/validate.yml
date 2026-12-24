@@ -1,0 +1,88 @@
+name: Native simulation validation
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  native:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-2022
+            architecture: AMD64
+            extra: ""
+          - os: ubuntu-24.04
+            architecture: x86_64
+            extra: ""
+          - os: macos-15
+            architecture: arm64
+            extra: llvm-openmp
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash -el {0}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - uses: ilammy/msvc-dev-cmd@0b201ec74fa43914dc39ae48a89fd1d8cb592756
+        if: runner.os == 'Windows'
+        with:
+          arch: x64
+      - uses: mamba-org/setup-micromamba@add3a49764cedee8ee24e82dfde87f5bc2914462
+        with:
+          micromamba-version: 2.5.0-2
+          environment-file: environment.yml
+          create-args: ${{ matrix.extra }}
+          cache-environment: false
+          cache-downloads: false
+      - name: Check native architecture
+        env:
+          EXPECTED_ARCHITECTURE: ${{ matrix.architecture }}
+        run: |
+          python -c "import os, platform; assert platform.machine() == os.environ['EXPECTED_ARCHITECTURE'], platform.machine()"
+      - name: Build pinned GitHub sources
+        run: |
+          if [[ "$RUNNER_OS" == "macOS" ]]; then
+            export OPENMP_PREFIX="$CONDA_PREFIX"
+          fi
+          python tools/build_landlab.py --jobs 2
+          python -m pip install --no-index --no-deps --no-build-isolation -e .
+          python -m pip check
+      - name: Test physics and generate a transferable bundle
+        run: |
+          ruff check src tools tests
+          python -m pytest -q
+          terrain-water doctor
+          terrain-water generate --config examples/quickstart.json --output generated/quickstart
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: quickstart-${{ matrix.os }}
+          path: generated/quickstart
+          if-no-files-found: error
+
+  compare:
+    needs: native
+    runs-on: ubuntu-24.04
+    defaults:
+      run:
+        shell: bash -el {0}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          pattern: quickstart-*
+          path: comparison
+      - uses: mamba-org/setup-micromamba@add3a49764cedee8ee24e82dfde87f5bc2914462
+        with:
+          micromamba-version: 2.5.0-2
+          environment-name: comparison
+          create-args: python=3.12 numpy
+      - name: Verify native results agree within numerical tolerances
+        run: |
+          python tools/compare_bundles.py comparison/quickstart-windows-2022 comparison/quickstart-ubuntu-24.04
+          python tools/compare_bundles.py comparison/quickstart-windows-2022 comparison/quickstart-macos-15

@@ -1,0 +1,13 @@
+{
+  "seed": 42,
+  "spacing_m": 2.0,
+  "reference_area_m2": 100000.0,
+  "reference_width_m": 12.0,
+  "reference_depth_m": 1.2,
+  "meander_widths": 2.0,
+  "wavelength_widths": 14.0,
+  "valley_rise_m": 3.0,
+  "floodplain_widths": 3.0,
+  "floodplain_relief_m": 0.6,
+  "lake_mouth_widths": 3.0
+}
