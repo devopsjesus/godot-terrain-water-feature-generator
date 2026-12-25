@@ -10,9 +10,9 @@ not scientific prediction.
 
 ## Status
 
-The numbers pass; your visual review is next. Seeds 101 to 105 all meet the
-must-haves and four of five pass the measures, as do four of five unseen seeds
-(201 to 205).
+The test seeds (101 to 105) pass the numbers, but fresh seeds do not reliably:
+only one of 301 to 305 passes. Your visual review is also still open. See
+[where maps stand](docs/definition-of-done.md#where-current-maps-stand).
 
 | Piece | What it does | Gap |
 | --- | --- | --- |

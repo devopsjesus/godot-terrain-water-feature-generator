@@ -47,13 +47,19 @@ the same code for real terrain and for our maps.
 
 `landscape` maps after meanders were added (2026-12-25):
 
-| Seeds | Must-haves | Maps with 2 or fewer outside | Numbers |
+| Seeds | Must-haves | Maps with 2 or fewer outside | As a set |
 | --- | --- | --- | --- |
-| 101 to 105 | All five | Four (102 has 4) | Pass |
-| 201 to 205 (unseen) | All five | Four (203 has 3) | Pass |
+| 101 to 105 (the test) | All five | Four (102 has 4) | Pass |
+| 201 to 205 (seen during tuning) | All five | Four (203 has 3) | Pass |
+| 301 to 305 (fresh) | Four (303 has no lake) | Two | **Fail** |
+
+**The model was tuned to its test seeds and does not yet pass reliably.** Only
+one of the fresh maps (304) passes outright. Their misses include gentle slopes,
+shallow valleys, small or missing lakes and, on one map, straight rivers. Judge
+future changes on fresh seeds too.
 
 The visual review is still open. Shoreline development is outside the real range
-on all ten maps, so lakes use up one of the two allowed misses every time.
+on every test and tuning map that has a lake.
 
 The earlier maps this target replaced all failed, with 7 to 10 measures outside.
 
