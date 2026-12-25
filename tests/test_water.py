@@ -53,6 +53,25 @@ def test_dam_makes_a_lake_that_the_river_enters_and_leaves():
     assert level[100, column] > carved[100, column]
 
 
+def test_only_rivers_feeding_the_lake_are_raised_to_it():
+    def reach(x, y, downstream, length=40):
+        xy = np.column_stack((np.linspace(x, x + length, 111), np.full(111, y)))
+        return water.Reach(xy, np.full(111, 4e6), 0, 1, downstream)
+
+    lake = np.zeros((201, 201), bool)
+    lake[:, 5:50] = True  # under water from x = 40 to 400 m
+    reaches = [
+        reach(100, 100, 2), reach(100, 200, 2),  # drowned branches, which get dropped
+        reach(0, 800, 3, length=440),  # the dammed river
+        reach(440, 800, -1),  # below the dam
+        reach(600, 900, 3), reach(700, 1000, 4),  # join below the dam
+    ]
+    dam = water.Dam(None, lake, 50.0, 2, 101, np.zeros(2), 10.0)
+    pieces, floor = water.cut_at_lake(reaches, dam, SPACING)
+    assert [p.downstream for p in pieces] == [1, 2, -1, 2, 3]
+    assert floor == {0: 50.0}
+
+
 def test_no_dam_is_invented_where_no_lake_can_form():
     ground, reaches = valley()
     reaches[0].area[:] = 2e6  # too small a catchment to dam

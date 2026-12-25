@@ -6,6 +6,7 @@ most likely; the lake is whatever ground then lies below its spillway.
 """
 
 from collections import Counter
+from collections.abc import Callable
 from dataclasses import dataclass
 
 import numpy as np
@@ -22,7 +23,7 @@ DAM_FACE_SLOPE = 0.2
 DAM_HALF_CREST_M = 15.0
 DAM_REACH_M = 600.0  # widest half-valley a slide can block
 SPILL_NOTCH_M = 1.0
-MINIMUM_LAKE_M2 = 20_000.0
+MINIMUM_LAKE_M2 = 30_000.0  # the real reference lakes are 0.03 to 0.8 km2
 MAXIMUM_LAKE_M2 = 800_000.0  # larger floods the map this is meant to be part of
 MINIMUM_DAMMED_AREA_M2 = 3_000_000.0  # smaller streams cannot keep a lake of note filled
 
@@ -160,19 +161,25 @@ class Dam:
 def build_dam(
     reaches: list[Reach], ground: np.ndarray, spacing: float, height: float,
     rng: np.random.Generator, margin: float = 500.0, rejected: Counter | None = None,
-) -> Dam | None:
+    accept: Callable[[Dam], bool] | None = None, site: tuple | None = None,
+) -> "Dam | None":
     """Block a river at the most confined place that holds a lake, largest river first.
 
-    Slides of the full `height` are tried first, then smaller ones.
+    Slides of the full `height` are tried first, then smaller ones. A `site`
+    (position and slide height) found earlier is tried before searching.
     """
     rejected = Counter() if rejected is None else rejected
     hummocks = gaussian_filter(rng.standard_normal(ground.shape), 8 / spacing)
     hummocks = 2.0 * (hummocks - hummocks.min()) / max(np.ptp(hummocks), 1e-12)
-    for slide in (height, height * 2 / 3, height / 2):
+    attempts = [(site[1], site[0])] if site else []
+    attempts += [(slide, None) for slide in (height, height * 2 / 3, height / 2)]
+    for slide, at in attempts:
         for stem in stems(reaches):
             if reaches[stem[-1]].area[-1] < MINIMUM_DAMMED_AREA_M2:
                 break
-            dam = _dam_river(reaches, stem, ground, spacing, slide, hummocks, margin, rejected)
+            dam = _dam_river(
+                reaches, stem, ground, spacing, slide, hummocks, margin, rejected, accept, at,
+            )
             if dam:
                 return dam
     return None
@@ -181,7 +188,8 @@ def build_dam(
 def _dam_river(
     reaches: list[Reach], stem: list[int], ground: np.ndarray, spacing: float, height: float,
     hummocks: np.ndarray, margin: float, rejected: Counter,
-) -> Dam | None:
+    accept: Callable[[Dam], bool] | None, at: np.ndarray | None,
+) -> "Dam | None":
     size = (ground.shape[0] - 1) * spacing
     xy = np.concatenate([reaches[i].xy for i in stem])
     stage = np.concatenate([reaches[i].stage for i in stem])
@@ -191,10 +199,14 @@ def _dam_river(
     radius = round(150 / spacing)
     candidates = []
     for index in range(4 * span, len(xy) - 2 * span, span):
-        if np.all((xy[index] >= margin) & (xy[index] <= size - margin)):
+        if at is None and np.all((xy[index] >= margin) & (xy[index] <= size - margin)):
             col, row = np.round(xy[index] / spacing).astype(int)
             around = ground[max(row - radius, 0):row + radius, max(col - radius, 0):col + radius]
             candidates.append((float(np.percentile(around, 90)) - stage[index], index))
+    if at is not None and len(xy) > 6 * span:
+        distance = np.linalg.norm(xy[4 * span:-2 * span] - at, axis=1)
+        if distance.min() < 3 * spacing + POINT_SPACING_M:
+            candidates = [(0.0, 4 * span + int(distance.argmin()))]
     for _, index in sorted(candidates, reverse=True):
         center = xy[index]
         along = xy[index + span // 2] - xy[index - span // 2]
@@ -212,11 +224,11 @@ def _dam_river(
         top = crest - np.maximum(np.abs(downstream) - DAM_HALF_CREST_M, 0) * DAM_FACE_SLOPE
         top += hummocks[window]
         body, _ = label((ground[window] < top) & (np.abs(across) < DAM_REACH_M), np.ones((3, 3)))
-        at = tuple(np.round(center[::-1] / spacing).astype(int) - low[::-1])
-        if not body[at]:
+        at_dam = tuple(np.round(center[::-1] / spacing).astype(int) - low[::-1])
+        if not body[at_dam]:
             rejected["no_room_for_slide"] += 1
             continue
-        body = body == body[at]
+        body = body == body[at_dam]
         if np.any(np.abs(across[body]) > DAM_REACH_M - 3 * spacing):
             rejected["valley_too_wide"] += 1
             continue
@@ -246,8 +258,11 @@ def _dam_river(
             rejected["no_river_enters"] += 1
         else:
             exit_point = int(np.flatnonzero(wet)[-1]) + 1
-            return Dam(dammed, lake, float(level), int(owner[exit_point]),
-                       int(local[exit_point]), center, float(height))
+            dam = Dam(dammed, lake, float(level), int(owner[exit_point]),
+                      int(local[exit_point]), center, float(height))
+            if accept is None or accept(dam):
+                return dam
+            rejected["unsuitable_surroundings"] += 1
     return None
 
 
@@ -291,9 +306,11 @@ def cut_at_lake(
     position = {}
     for new, (old, _) in enumerate(pieces):
         position.setdefault(old, new)
+    # Decide this before relinking, which edits the reaches that `upstream` walks.
+    feeds_lake = [upstream(old) for old, _ in pieces]
     result, floor = [], {}
-    for new, (old, piece) in enumerate(pieces):
-        if upstream(old) and new != outlet:
+    for new, (_, piece) in enumerate(pieces):
+        if feeds_lake[new] and new != outlet:
             floor[new] = dam.level
         if piece.end_lake >= 0:
             piece.downstream = outlet
@@ -358,8 +375,8 @@ class Water:
 
 def add_water(
     paths: list[list[int]], points: np.ndarray, area: np.ndarray, surface: np.ndarray,
-    spacing: float, origin: float, runoff: float, dam_height: float, bends: float,
-    roughness: float, rng: np.random.Generator,
+    spacing: float, origin: np.ndarray, runoff: float, dam_height: float, bends: float,
+    roughness: float, rng: np.random.Generator, site: tuple | None = None,
 ) -> Water:
     """Put rivers, and if asked a dammed lake, on a square map of the eroded terrain."""
     size = (surface.shape[0] - 1) * spacing
@@ -370,7 +387,9 @@ def add_water(
     ground, dam, rejected, floor = surface, None, Counter(), {}
     lake = np.zeros(surface.shape, dtype=bool)
     if dam_height:
-        dam = build_dam(reaches, surface, spacing, dam_height, rng, rejected=rejected)
+        dam = build_dam(
+            reaches, surface, spacing, dam_height, rng, rejected=rejected, site=site,
+        )
     if dam:
         ground, lake = dam.ground, dam.lake
         reaches, floor = cut_at_lake(reaches, dam, spacing)

@@ -1,6 +1,23 @@
 import json
 
+import pytest
+
 from tools.references import _main_stem, allowed_misses, hard_checks, judge
+from tools.reliability import summarize
+
+
+def test_set_of_five_chance_needs_all_must_haves_and_four_passes():
+    def maps(passing, near, broken):
+        return [{"passed": True, "must_haves": True, "outside": []}] * passing + [
+            {"passed": False, "must_haves": True, "outside": ["relief_m"]}] * near + [
+            {"passed": False, "must_haves": False, "outside": []}] * broken
+
+    assert summarize(maps(10, 0, 0))["set_of_five_chance"] == 1
+    assert summarize(maps(0, 10, 0))["set_of_five_chance"] == 0
+    half = summarize(maps(5, 5, 0))
+    assert half["set_of_five_chance"] == pytest.approx(0.5**5 + 5 * 0.5**5)
+    assert half["outside"] == {"relief_m": 5}
+    assert summarize(maps(5, 0, 5))["set_of_five_chance"] == pytest.approx(0.5**5)
 
 
 def test_missing_and_out_of_range_measurements_are_misses():

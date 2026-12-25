@@ -287,29 +287,25 @@ def _main_stem(reaches: list[dict]) -> list[dict]:
     } for piece in pieces]
 
 
-def measure_bundle(source: Path) -> dict:
-    """Measure a generate, meander, landscape or earlier river bundle at 8 m spacing."""
-    manifest = json.loads((source / "manifest.json").read_text(encoding="utf-8"))
-    stride = metrics.SPACING_M / manifest["coordinates"]["spacing_m"]
+def measure_map(
+    z: np.ndarray, surface: np.ndarray, depth: np.ndarray, lake_id: np.ndarray,
+    spacing: float, rivers: list[dict] | None,
+) -> dict:
+    """Measure a map at the 8 m reference spacing."""
+    stride = metrics.SPACING_M / spacing
     if stride != int(stride) or stride < 1:
-        raise ValueError("Bundle spacing must divide the 8 m measurement spacing")
+        raise ValueError("Map spacing must divide the 8 m measurement spacing")
     take = slice(None, None, int(stride))
-    with np.load(source / "fields.npz", allow_pickle=False) as data:
-        z = data["elevation_m"][take, take]
-        if "water_elevation_m" in data.files:
-            surface, depth = data["water_elevation_m"], data["water_depth_m"]
-        else:
-            surface, depth = data["lake_water_elevation_m"], data["lake_depth_m"]
-        wet = depth[take, take] > 0
-        lake = (data["lake_id"][take, take] >= 0) & wet
-        # Elevation surveys see the water surface, not the bed.
-        z = np.where(wet, surface[take, take], z)
+    wet = depth[take, take] > 0
+    lake = (lake_id[take, take] >= 0) & wet
+    # Elevation surveys see the water surface, not the bed.
+    z = np.where(wet, surface[take, take], z[take, take])
     if z.shape != (NODES, NODES):
         raise ValueError("Only 4 km maps can be compared with the references")
     result = {**metrics.terrain_metrics(z, lake), **metrics.lake_metrics(lake)}
     result["sinuosity"] = result["wavelength_widths"] = None
-    if (source / "rivers.json").exists():
-        stems = _main_stem(json.loads((source / "rivers.json").read_text(encoding="utf-8")))
+    if rivers:
+        stems = _main_stem(rivers)
         result["sinuosity"] = metrics.sinuosity([s["xy"] for s in stems])
         stem = max(stems, key=lambda s: len(s["xy"]))
         wavelength = metrics.meander_wavelength(stem["xy"], stem["width"])
@@ -318,11 +314,32 @@ def measure_bundle(source: Path) -> dict:
     return result
 
 
+def _rivers(source: Path) -> list[dict] | None:
+    path = source / "rivers.json"
+    return json.loads(path.read_text(encoding="utf-8")) if path.exists() else None
+
+
+def measure_bundle(source: Path) -> dict:
+    """Measure a generate, meander, landscape or earlier river bundle."""
+    manifest = json.loads((source / "manifest.json").read_text(encoding="utf-8"))
+    with np.load(source / "fields.npz", allow_pickle=False) as data:
+        if "water_elevation_m" in data.files:
+            surface, depth = data["water_elevation_m"], data["water_depth_m"]
+        else:
+            surface, depth = data["lake_water_elevation_m"], data["lake_depth_m"]
+        return measure_map(
+            data["elevation_m"], surface, depth, data["lake_id"],
+            manifest["coordinates"]["spacing_m"], _rivers(source),
+        )
+
+
 def hard_checks(source: Path) -> dict:
     """Requirements with no tolerance: downhill water and a lake that a river crosses."""
-    if not (source / "rivers.json").exists():
-        return {"river_paths_exported": False}
-    reaches = json.loads((source / "rivers.json").read_text(encoding="utf-8"))
+    reaches = _rivers(source)
+    return check_water(reaches) if reaches is not None else {"river_paths_exported": False}
+
+
+def check_water(reaches: list[dict]) -> dict:
     by_id = {r["id"]: r for r in reaches}
     downhill = all(np.all(np.diff(r["water_elevation_m"]) <= 1e-6) for r in reaches) and all(
         by_id[r["downstream_reach"]]["water_elevation_m"][0] <= r["water_elevation_m"][-1] + 1e-6
@@ -376,30 +393,37 @@ def measure() -> None:
               f"  n={len(known)}")
 
 
+def verdict(values: dict, hard: dict, ranges: dict) -> tuple[list[str], bool]:
+    """Measures outside the real range, and whether the map passes."""
+    failed = judge(values, list(ranges["sites"].values()))
+    bends = values["wavelength_widths"]
+    low, high = ranges["wavelength_widths"]
+    if bends is not None and not low <= bends <= high:
+        failed.append("wavelength_widths")
+    passed = (
+        all(hard.values()) and UPPER_LIMIT_ONLY not in failed
+        and len(failed) <= ranges["allowed_misses"]
+    )
+    return failed, passed
+
+
 def score(sources: list[Path], terrain_only: bool = False) -> None:
     ranges = json.loads(RANGES.read_text(encoding="utf-8"))
     references = list(ranges["sites"].values())
     if terrain_only:
         references = [{name: site[name] for name in TERRAIN_MEASURES} for site in references]
-    low, high = ranges["wavelength_widths"]
     for source in sources:
         values = measure_bundle(source)
-        failed = judge(values, references)
         if terrain_only:
+            failed = judge(values, references)
             values = {name: values[name] for name in TERRAIN_MEASURES}
             print(f"\n{source.name}: {len(failed)} of {len(values)} terrain measures outside")
             for name, value in values.items():
                 shown = "n/a" if value is None else f"{value:.3f}"
                 print(f"  {name:26} {shown:>9} {'outside' if name in failed else ''}")
             continue
-        bends = values["wavelength_widths"]
-        if bends is not None and not low <= bends <= high:
-            failed.append("wavelength_widths")
         hard = hard_checks(source)
-        passed = (
-            all(hard.values()) and UPPER_LIMIT_ONLY not in failed
-            and len(failed) <= ranges["allowed_misses"]
-        )
+        failed, passed = verdict(values, hard, ranges)
         print(f"\n{source.name}: {'PASS' if passed else 'FAIL'}, {len(failed)} outside")
         for name, value in values.items():
             shown = "n/a" if value is None else f"{value:.3f}"

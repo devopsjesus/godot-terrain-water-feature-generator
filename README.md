@@ -10,8 +10,8 @@ not scientific prediction.
 
 ## Status
 
-The test seeds (101 to 105) pass the numbers, but fresh seeds do not reliably:
-only one of 301 to 305 passes. Your visual review is also still open. See
+The numbers now pass reliably: on 24 held-back seeds, 21 maps pass and all meet
+the must-haves. Your visual review is still open. See
 [where maps stand](docs/definition-of-done.md#where-current-maps-stand).
 
 | Piece | What it does | Gap |
@@ -91,8 +91,12 @@ terrain-water meander --seed 101 --spacing 2 --migration-years 112.5 --tributari
 `landscape` takes `--config` with any of the causes in
 [landscape.py](src/terrain_water/landscape.py): uplift, rock variation, soil
 creep, sediment load, flood runoff, landslide height and so on. It erodes an 8 km
-domain and keeps the central 4 km, sampled at 2 m.
+world, cuts a 4 km map from it and samples it at 2 m.
 
+- **Where the map is cut** follows the rule used for the real reference sites:
+  around a lake with a river through it, with 50 to 300 m of relief. So lake size
+  and relief are largely set by construction rather than tested. Without a
+  usable dam site the central square is used.
 - **Valley floors** are a graded-river approximation: sediment builds up to the
   slope each river needs to carry its load. No grains are tracked and the volume
   is not balanced. `"sediment_grade": 0` turns it off.
@@ -105,11 +109,21 @@ domain and keeps the central 4 km, sampled at 2 m.
   it is a tuned amount, not a simulated time.
 - **The lake** forms behind a slide placed where valley sides stand highest.
   Smaller slides are tried if the tallest finds no usable site. A site is used
-  only if a river enters it and the lake is 0.02 to 0.8 km2, so lake area is set
-  by construction rather than tested.
+  only if a river enters it and the lake is 0.03 to 0.8 km2.
 
 `generate` bundles cannot be exported to Godot. `landscape` and `meander` bundles
 are labeled `experimental_model_not_calibrated`.
+
+### Checking reliability
+
+```powershell
+python .\tools\reliability.py --seeds 401-424 --output .\generated\reliability\run.json
+```
+
+This builds many seeds without writing bundles, and reports how many pass, which
+measures miss most and the chance that five new maps pass as a set. Erosion is
+cached in `generated/reliability`, so changes to valley fill or water re-run much
+faster. Tune on one block of seeds and confirm on another you have not looked at.
 
 ### Godot preview
 

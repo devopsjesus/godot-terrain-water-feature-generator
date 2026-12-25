@@ -45,21 +45,24 @@ the same code for real terrain and for our maps.
 
 ## Where current maps stand
 
-`landscape` maps after meanders were added (2026-12-25):
+`landscape` maps (2026-12-25):
 
-| Seeds | Must-haves | Maps with 2 or fewer outside | As a set |
+| Seeds | Meet must-haves | Pass | Chance a set of five passes |
 | --- | --- | --- | --- |
-| 101 to 105 (the test) | All five | Four (102 has 4) | Pass |
-| 201 to 205 (seen during tuning) | All five | Four (203 has 3) | Pass |
-| 301 to 305 (fresh) | Four (303 has no lake) | Two | **Fail** |
+| 101 to 105 (the test) | 5 of 5 | 5 of 5 | The set passes |
+| 401 to 424 (used for tuning) | 24 of 24 | 22 of 24 | 94% |
+| 501 to 524 (held back, run once) | 24 of 24 | 21 of 24 | 88% |
 
-**The model was tuned to its test seeds and does not yet pass reliably.** Only
-one of the fresh maps (304) passes outright. Their misses include gentle slopes,
-shallow valleys, small or missing lakes and, on one map, straight rivers. Judge
-future changes on fresh seeds too.
+Trust the held-back row. Before the reliability changes, 401 to 424 scored 16 of
+24, with 20 meeting the must-haves and a 30% chance for a set.
 
-The visual review is still open. Shoreline development is outside the real range
-on every test and tuning map that has a lake.
+**Read this with the following in mind.** Each map is now cut from the eroded
+world by the rule used for the real sites (around a lake, 50 to 300 m of relief),
+so relief no longer tests anything and lake area only partly does. Shoreline
+development is still the most common miss: our drowned valleys branch more than
+real lakes.
+
+The visual review is still open.
 
 The earlier maps this target replaced all failed, with 7 to 10 measures outside.
 

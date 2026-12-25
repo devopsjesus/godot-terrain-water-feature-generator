@@ -6,6 +6,7 @@ import pytest
 from terrain_water import landscape
 from terrain_water.flood import fill_depressions
 from terrain_water.godot_export import export_godot
+from terrain_water.water import add_water, chains
 
 SMALL = {"domain_size_m": 5600.0, "spacing_m": 80.0, "years": 100_000.0}
 
@@ -78,6 +79,29 @@ def test_valley_fill_only_adds_ground_and_grades_the_rivers():
     assert np.median(slopes[rivers] / graded) == pytest.approx(1, abs=0.15)
     unfilled, _ = landscape.deposit(mesh, bedrock, area, landscape.Causes(sediment_grade=0))
     np.testing.assert_array_equal(unfilled, bedrock)
+
+
+def test_map_is_cut_around_a_lake_wherever_the_valley_lies():
+    causes = landscape.Causes(spacing_m=80)
+    mesh = landscape.build_mesh(np.random.default_rng(1), causes)
+    x, y = mesh.points.T
+    ground = 0.01 * y + 0.1 * np.abs(x - 2600)  # one valley, well west of center
+    receiver, area = landscape.drainage(mesh, ground)
+    paths = chains(receiver, area, causes.stream_area_m2)
+    origin, site = landscape.choose_window(1, causes, mesh, ground, area, paths)
+    assert origin[0] < 2000 and site is not None
+    assert np.all((site[0] >= 500) & (site[0] <= 3500))
+    water = add_water(
+        paths, mesh.points, area, landscape.crop(mesh, ground, causes, 8.0, origin), 8.0,
+        origin, 0.5, causes.landslide_dam_height_m, 0, 0.035, np.random.default_rng(1), site,
+    )
+    assert water.lakes and np.linalg.norm(np.subtract(water.lakes[0]["dam_xy_m"], site[0])) < 40
+    wet = np.argwhere(water.lake_id == 0)
+    assert wet.min() > 0 and wet.max() < 500  # the whole lake is on the map
+    assert np.all(np.abs(wet.mean(axis=0) * 8 - 2000) < 600)
+    dry = landscape.Causes(spacing_m=80, landslide_dam_height_m=0)
+    origin, site = landscape.choose_window(1, dry, mesh, ground, area, paths)
+    assert np.all(origin == 2000) and site is None
 
 
 def test_bundle_is_repeatable_seeded_and_protected(tmp_path):

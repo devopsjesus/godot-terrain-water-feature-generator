@@ -25,11 +25,21 @@ from scipy.ndimage import gaussian_filter, map_coordinates
 from scipy.spatial import Voronoi
 
 from terrain_water.flood import flood
-from terrain_water.water import add_water, chains
+from terrain_water.water import (
+    Dam,
+    Water,
+    add_water,
+    build_dam,
+    chains,
+    map_reaches,
+    set_stages,
+)
 
 MAP_SIZE_M = 4000.0
 MAP_SPACING_M = 8.0
 MAX_SLOPE_RATIO = 0.9  # keeps the creep law finite as slopes approach critical
+SEARCH_MARGIN_M = 750.0
+REFERENCE_RELIEF_M = (50.0, 300.0)  # the rule the real reference sites were picked by
 
 
 @dataclass(frozen=True)
@@ -38,7 +48,7 @@ class Causes:
     spacing_m: float = 16.0
     years: float = 1_500_000.0
     step_years: float = 5_000.0
-    uplift_m_per_year: float = 1.5e-4
+    uplift_m_per_year: float = 2e-4
     erodibility: float = 2e-5
     area_exponent: float = 0.5
     # Rock strength varies as lognormal noise: spread of ln(K) and patch size,
@@ -49,7 +59,7 @@ class Causes:
     # Unevenness inherited from earlier geology; erosion reorganizes it.
     inherited_relief_m: float = 60.0
     inherited_patch_m: float = 800.0
-    diffusivity_m2_per_year: float = 0.03
+    diffusivity_m2_per_year: float = 0.045
     critical_slope: float = 0.7
     # Regional tilt toward the single open edge (y = 0).
     tilt: float = 0.002
@@ -306,17 +316,73 @@ def evolve(seed: int, causes: Causes = Causes()) -> tuple[Mesh, np.ndarray, np.n
 
 def crop(
     mesh: Mesh, z: np.ndarray, causes: Causes, spacing: float = MAP_SPACING_M,
+    origin: np.ndarray | None = None, size: float = MAP_SIZE_M,
 ) -> np.ndarray:
-    """Central game map on a square grid at `spacing`, with its lowest point at zero."""
-    first = (causes.domain_size_m - MAP_SIZE_M) / 2
-    axis = first + np.arange(0, MAP_SIZE_M + spacing / 2, spacing)
+    """A square of the domain on a grid at `spacing`, with its lowest point at zero.
+
+    Without an `origin` the square is centered in the domain.
+    """
+    if origin is None:
+        origin = np.full(2, (causes.domain_size_m - size) / 2)
+    steps = np.arange(0, size + spacing / 2, spacing)
     margin = 4 * causes.spacing_m
     near = np.all(
-        (mesh.points >= first - margin) & (mesh.points <= first + MAP_SIZE_M + margin), axis=1,
+        (mesh.points >= origin - margin) & (mesh.points <= origin + size + margin), axis=1,
     )
     surface = CloughTocher2DInterpolator(mesh.points[near], z[near])
-    result = surface(*np.meshgrid(axis, axis))
+    result = surface(*np.meshgrid(origin[0] + steps, origin[1] + steps))
     return result - result.min()
+
+
+def choose_window(
+    seed: int, causes: Causes, mesh: Mesh, ground: np.ndarray, area: np.ndarray,
+    paths: list[list[int]],
+) -> tuple[np.ndarray, tuple | None]:
+    """Where to cut the map, chosen as the real reference sites were: around a lake.
+
+    Looks for a dam site anywhere in the domain, then centers the map on its lake.
+    Returns the map origin and the dam site within the map, or the central square
+    and no site.
+    """
+    center = (causes.domain_size_m - MAP_SIZE_M) / 2
+    if not causes.landslide_dam_height_m:
+        return np.full(2, center), None
+    margin = min(SEARCH_MARGIN_M, center)  # keeps the map clear of the domain's walls
+    spacing = MAP_SPACING_M
+    size = causes.domain_size_m - 2 * margin
+    region = crop(mesh, ground, causes, spacing, np.full(2, margin), size)
+    reaches = map_reaches(paths, mesh.points, area, margin, size)
+    set_stages(reaches, region, spacing, causes.flood_runoff_m3_per_s_per_km2)
+    nodes = round(MAP_SIZE_M / spacing) + 1
+
+    def window(dam: Dam) -> np.ndarray:
+        """First node of a map centered on the lake, in the search grid."""
+        lake_middle = np.argwhere(dam.lake).mean(axis=0)[::-1]
+        first = np.round(lake_middle - (nodes - 1) / 2).astype(int)
+        return np.clip(first, 0, len(region) - nodes)
+
+    def suitable(dam: Dam) -> bool:
+        column, row = window(dam)
+        inside = (slice(row, row + nodes), slice(column, column + nodes))
+        lake = dam.lake[inside]
+        whole = lake.sum() == dam.lake.sum() and not (
+            lake[0].any() or lake[-1].any() or lake[:, 0].any() or lake[:, -1].any()
+        )
+        position = dam.center - np.array([column, row]) * spacing
+        relief = np.subtract(*np.percentile(region[inside], (95, 5)))
+        return bool(
+            whole and np.all((position >= 500) & (position <= MAP_SIZE_M - 500))
+            and REFERENCE_RELIEF_M[0] <= relief <= REFERENCE_RELIEF_M[1]
+        )
+
+    dam = build_dam(
+        reaches, region, spacing, causes.landslide_dam_height_m,
+        np.random.default_rng([seed, 2]), accept=suitable,
+    )
+    if dam is None:
+        return np.full(2, center), None
+    first = window(dam) * spacing
+    return margin + first, (dam.center - first, dam.height)
 
 
 def load_causes(path: Path) -> Causes:
@@ -358,6 +424,26 @@ def _preview(water, spacing: float, seed: int, output: Path) -> None:
     figure.savefig(output, dpi=150)
 
 
+def build_map(
+    seed: int, causes: Causes, mesh: Mesh, bedrock: np.ndarray, area: np.ndarray,
+    spacing: float = 2.0,
+) -> tuple[np.ndarray, np.ndarray, Water, np.ndarray]:
+    """Fill valleys, choose where to cut the map and add its water.
+
+    Returns the mesh ground and drainage area, the square map with its water, and
+    the map's origin in the domain.
+    """
+    ground, area = deposit(mesh, bedrock, area, causes)
+    paths = chains(drainage(mesh, ground)[0], area, causes.stream_area_m2)
+    origin, site = choose_window(seed, causes, mesh, ground, area, paths)
+    water = add_water(
+        paths, mesh.points, area, crop(mesh, ground, causes, spacing, origin), spacing, origin,
+        causes.flood_runoff_m3_per_s_per_km2, causes.landslide_dam_height_m,
+        causes.meander_widths, causes.channel_roughness, np.random.default_rng([seed, 1]), site,
+    )
+    return ground, area, water, origin
+
+
 def generate_landscape(
     output: Path, *, seed: int = 101, causes: Causes = Causes(), spacing: float = 2.0,
 ) -> dict:
@@ -370,15 +456,8 @@ def generate_landscape(
         raise FileExistsError(f"Output already exists: {output}")
     started = time.perf_counter()
     mesh, bedrock, area = evolve(seed, causes)
-    ground, area = deposit(mesh, bedrock, area, causes)
+    ground, area, water, origin = build_map(seed, causes, mesh, bedrock, area, spacing)
     sediment = float((ground - bedrock) @ mesh.cell_area)
-    origin = (causes.domain_size_m - MAP_SIZE_M) / 2
-    water = add_water(
-        chains(drainage(mesh, ground)[0], area, causes.stream_area_m2), mesh.points, area,
-        crop(mesh, ground, causes, spacing), spacing, origin,
-        causes.flood_runoff_m3_per_s_per_km2, causes.landslide_dam_height_m,
-        causes.meander_widths, causes.channel_roughness, np.random.default_rng([seed, 1]),
-    )
     output.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(prefix=f".{output.name}-", dir=output.parent) as temp:
         staging = Path(temp) / "bundle"
@@ -405,7 +484,7 @@ def generate_landscape(
             "coordinates": {
                 "units": "m", "origin": [0.0, 0.0], "sample_location": "nodes",
                 "spacing_m": spacing, "shape_yx": list(water.ground.shape),
-                "map_origin_in_domain_m": origin,
+                "map_origin_in_domain_m": origin.tolist(),
             },
             "diagnostics": {
                 "elevation_range_m": float(np.ptp(water.ground)),
