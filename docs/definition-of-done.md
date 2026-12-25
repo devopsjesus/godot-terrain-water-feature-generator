@@ -1,6 +1,7 @@
 # Definition of done: hill-country valley
 
-**Status: proposed, awaiting approval.** No model changes until it is agreed.
+**Status: approved on 2026-12-24.** Change a range or threshold only by
+agreement, not to make a map pass.
 
 Target: a 4 x 4 km map of rolling hill country where a winding river flows
 through a natural lake.

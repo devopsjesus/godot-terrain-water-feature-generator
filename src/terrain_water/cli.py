@@ -16,6 +16,12 @@ def main() -> None:
     )
     generate.add_argument("--config", type=Path, help="JSON scenario; omitted fields use defaults")
     generate.add_argument("--output", type=Path, required=True, help="New result directory")
+    landscape = commands.add_parser(
+        "landscape", help="Erode hill country from uplift, rock and outlets; no water yet",
+    )
+    landscape.add_argument("--seed", type=int, default=101)
+    landscape.add_argument("--config", type=Path, help="JSON causes; omitted fields use defaults")
+    landscape.add_argument("--output", type=Path, required=True, help="New result directory")
     meander = commands.add_parser(
         "meander", help="Evolve a main river with optional terrain-coupled tributaries",
     )
@@ -37,6 +43,16 @@ def main() -> None:
         "--output", type=Path, required=True, help="New Godot preview data directory",
     )
     args = parser.parse_args()
+    if args.command == "landscape":
+        from terrain_water.landscape import Causes, generate_landscape, load_causes
+
+        try:
+            causes = load_causes(args.config) if args.config else Causes()
+            report = generate_landscape(args.output, seed=args.seed, causes=causes)
+        except (ValueError, RuntimeError, OSError) as error:
+            parser.exit(1, f"Landscape generation failed: {error}\n")
+        print(json.dumps({"output": str(args.output.resolve()), **report["diagnostics"]}, indent=2))
+        return
     if args.command == "meander":
         from terrain_water.meander import generate_meander
 

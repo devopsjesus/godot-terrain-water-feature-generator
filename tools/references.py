@@ -26,6 +26,10 @@ RANGES = ROOT / "references" / "hills-measured.json"
 WAVELENGTH_WIDTHS = [7.0, 15.0]
 # Only an excess of closed hollows is a defect, and no miss is tolerated there.
 UPPER_LIMIT_ONLY = "undrained_share"
+TERRAIN_MEASURES = (
+    "relief_m", "median_slope_deg", "steep_slope_deg", "undrained_share", "valley_depth_m",
+    "profile_concavity", "junction_angle_deg", "channel_direction_spread",
+)
 CACHE = ROOT / "generated" / "references"
 ELEVATION = (
     "https://elevation.nationalmap.gov/arcgis/rest/services/3DEPElevation/ImageServer/exportImage"
@@ -357,13 +361,22 @@ def measure() -> None:
               f"  n={len(known)}")
 
 
-def score(sources: list[Path]) -> None:
+def score(sources: list[Path], terrain_only: bool = False) -> None:
     ranges = json.loads(RANGES.read_text(encoding="utf-8"))
     references = list(ranges["sites"].values())
+    if terrain_only:
+        references = [{name: site[name] for name in TERRAIN_MEASURES} for site in references]
     low, high = ranges["wavelength_widths"]
     for source in sources:
         values = measure_bundle(source)
         failed = judge(values, references)
+        if terrain_only:
+            values = {name: values[name] for name in TERRAIN_MEASURES}
+            print(f"\n{source.name}: {len(failed)} of {len(values)} terrain measures outside")
+            for name, value in values.items():
+                shown = "n/a" if value is None else f"{value:.3f}"
+                print(f"  {name:26} {shown:>9} {'outside' if name in failed else ''}")
+            continue
         bends = values["wavelength_widths"]
         if bends is not None and not low <= bends <= high:
             failed.append("wavelength_widths")
@@ -411,13 +424,16 @@ def main() -> None:
     commands.add_parser("measure", help="Measure the committed sites")
     score_command = commands.add_parser("score", help="Judge generated bundles")
     score_command.add_argument("sources", type=Path, nargs="+")
+    score_command.add_argument(
+        "--terrain-only", action="store_true", help="Judge the land alone, before water",
+    )
     args = parser.parse_args()
     if args.command == "select":
         select()
     elif args.command == "measure":
         measure()
     else:
-        score(args.sources)
+        score(args.sources, args.terrain_only)
 
 
 if __name__ == "__main__":

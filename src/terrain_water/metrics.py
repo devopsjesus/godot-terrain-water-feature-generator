@@ -4,11 +4,10 @@ Terrain arrays are square node grids at SPACING_M, row 0 at y=0, with lake cells
 set to the water surface.
 """
 
-from heapq import heapify, heappop, heappush
-from math import inf, nextafter
-
 import numpy as np
 from scipy.ndimage import gaussian_filter1d, label, uniform_filter
+
+from terrain_water.flood import fill_depressions
 
 SPACING_M = 8.0
 CHANNEL_AREA_M2 = 50_000.0
@@ -16,34 +15,11 @@ ARM_STEPS = 10  # about 80-110 m along a D8 path
 NEIGHBORS = [(dy, dx) for dy in (-1, 0, 1) for dx in (-1, 0, 1) if dy or dx]
 
 
-def _fill(z: np.ndarray) -> np.ndarray:
-    """Priority-flood depression filling, leaving a minimal downhill gradient."""
-    rows, cols = z.shape
-    filled = z.astype(float).ravel().tolist()
-    seen = bytearray(z.size)
-    queue = []
-    for node in range(z.size):
-        row, col = divmod(node, cols)
-        if row in (0, rows - 1) or col in (0, cols - 1):
-            seen[node] = 1
-            queue.append((filled[node], node))
-    heapify(queue)
-    while queue:
-        level, node = heappop(queue)
-        row, col = divmod(node, cols)
-        for dy, dx in NEIGHBORS:
-            if 0 <= row + dy < rows and 0 <= col + dx < cols:
-                other = node + dy * cols + dx
-                if not seen[other]:
-                    seen[other] = 1
-                    filled[other] = max(filled[other], nextafter(level, inf))
-                    heappush(queue, (filled[other], other))
-    return np.array(filled).reshape(z.shape)
-
-
 def drainage(z: np.ndarray, spacing: float = SPACING_M):
     """D8 receivers, contributing area and whether each catchment lies inside the map."""
-    filled = _fill(z)
+    edge = np.zeros(z.shape, dtype=bool)
+    edge[[0, -1], :] = edge[:, [0, -1]] = True
+    filled = fill_depressions(z, edge)
     rows, cols = z.shape
     index = np.arange(z.size).reshape(z.shape)
     receiver = index.copy()
@@ -55,8 +31,6 @@ def drainage(z: np.ndarray, spacing: float = SPACING_M):
         steeper = slope > best[interior]
         best[interior] = np.where(steeper, slope, best[interior])
         receiver[interior] = np.where(steeper, index[window], receiver[interior])
-    edge = np.zeros(z.shape, dtype=bool)
-    edge[[0, -1], :] = edge[:, [0, -1]] = True
     order = np.argsort(filled.ravel(), kind="stable")[::-1].tolist()
     down = receiver.ravel().tolist()
     cells = [1] * z.size
