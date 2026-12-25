@@ -7,6 +7,7 @@ import tempfile
 from pathlib import Path
 
 import numpy as np
+from scipy.ndimage import binary_dilation, maximum_filter
 
 HORIZONTAL_SCALES = (0.25, 0.5, 1.0, 2.0, 4.0, 8.0, 16.0)
 TILE_PIXELS = 256
@@ -14,10 +15,17 @@ TILE_PIXELS = 256
 
 def _lake_mesh(bed: np.ndarray, water: np.ndarray, lake: np.ndarray, spacing: float):
     wet = (lake >= 0) & (water > bed)
-    y, x = np.where(wet)
-    vertices = np.column_stack((x * spacing, water[wet], y * spacing)).astype("<f4")
+    # Extend each sheet one node under its banks, so the terrain draws the shoreline.
+    reach = binary_dilation(wet, np.ones((3, 3))) & ~wet & (lake < 0)
+    stage = np.where(wet, water, -np.inf)
+    stage = np.where(reach, maximum_filter(stage, size=3), stage)
+    owner = np.where(wet, lake, -1)
+    owner = np.where(reach, maximum_filter(owner, size=3), owner)
+    covered = wet | (reach & (bed >= stage))
+    y, x = np.where(covered)
+    vertices = np.column_stack((x * spacing, stage[covered], y * spacing)).astype("<f4")
     indices = np.full(bed.shape, -1, dtype=np.int32)
-    indices[wet] = np.arange(len(vertices))
+    indices[covered] = np.arange(len(vertices))
     triangles = []
     for corners in (
         ((slice(None, -1), slice(None, -1)), (slice(1, None), slice(1, None)),
@@ -26,7 +34,7 @@ def _lake_mesh(bed: np.ndarray, water: np.ndarray, lake: np.ndarray, spacing: fl
          (slice(1, None), slice(1, None))),
     ):
         ids = np.stack([indices[c] for c in corners], axis=-1)
-        lakes = np.stack([lake[c] for c in corners], axis=-1)
+        lakes = np.stack([owner[c] for c in corners], axis=-1)
         valid = np.all(ids >= 0, axis=-1) & np.all(lakes == lakes[..., :1], axis=-1)
         triangles.append(ids[valid])
     return vertices, np.concatenate(triangles).astype("<u4")
@@ -38,12 +46,12 @@ def export_godot(source: Path, output: Path) -> dict:
     payload = (source / "manifest.json").read_bytes()
     manifest = json.loads(payload)
     if manifest.get("schema_version") != 1 or manifest.get("bundle_type") not in (
-        "procedural_rivers", "model_channel_belt",
+        "procedural_rivers", "model_channel_belt", "landscape",
     ):
         raise ValueError("Godot export requires a schema-1 river terrain bundle")
-    model_belt = manifest["bundle_type"] == "model_channel_belt"
-    if model_belt and manifest.get("validation_status") != "experimental_model_not_calibrated":
-        raise ValueError("Model channel belts must retain their experimental validation status")
+    experimental = manifest["bundle_type"] in ("model_channel_belt", "landscape")
+    if experimental and manifest.get("validation_status") != "experimental_model_not_calibrated":
+        raise ValueError("Model maps must retain their experimental validation status")
     for name in ("fields.npz", "rivers.json"):
         expected = manifest.get("sha256", {}).get(name)
         if expected is None or hashlib.sha256((source / name).read_bytes()).hexdigest() != expected:
@@ -119,7 +127,7 @@ def export_godot(source: Path, output: Path) -> dict:
         report = {
             "schema_version": 1, "bundle_type": "godot_terrain_water_preview",
             "validation_status": (
-                "experimental_model_not_calibrated" if model_belt
+                "experimental_model_not_calibrated" if experimental
                 else "procedural_not_physically_validated"
             ),
             "source_manifest_sha256": hashlib.sha256(payload).hexdigest(),
@@ -145,7 +153,7 @@ def export_godot(source: Path, output: Path) -> dict:
             "limitations": [
                 "Preview only; does not replace the game terrain, simulation or renderer.",
                 "River widths are full widths; the Waterways adapter halves them.",
-                "Lake triangles use wet source nodes; the shoreline is grid-resolution geometry.",
+                "Lake sheets extend one source node under the banks so terrain draws the shore.",
                 "Waterways flow/foam maps are not baked by this preview.",
                 "Padded edge nodes are outside the valid source domain.",
             ],

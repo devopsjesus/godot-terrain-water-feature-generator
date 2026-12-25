@@ -50,7 +50,6 @@ def test_export_preserves_heights_river_coordinates_and_lake_levels(river_bundle
     report = export_godot(river_bundle, output)
     with np.load(river_bundle / "fields.npz") as arrays:
         bed = arrays["elevation_m"]
-        water = arrays["water_elevation_m"]
         lake_id = arrays["lake_id"]
     shape = report["coordinates"]["shape_yx"]
     heights = np.fromfile(output / "terrain.f32", dtype="<f4").reshape(shape)
@@ -69,8 +68,11 @@ def test_export_preserves_heights_river_coordinates_and_lake_levels(river_bundle
     assert len(indices) > 100
     assert indices.max() < len(vertices)
     x, y = np.rint(vertices[:, [0, 2]].T / 2).astype(int)
-    assert np.all(lake_id[y, x] >= 0)
-    np.testing.assert_allclose(vertices[:, 1], water[y, x], atol=1e-6, rtol=0)
+    # Wet nodes, plus one ring tucked under the banks at the same level.
+    wet = lake_id >= 0
+    assert np.all(wet[y, x] | (bed[y, x] >= 9.5))
+    assert wet[y, x].sum() == wet.sum() and len(vertices) > wet.sum()
+    np.testing.assert_allclose(vertices[:, 1], 9.5, atol=1e-6, rtol=0)
     for name, digest in report["sha256"].items():
         assert hashlib.sha256((output / name).read_bytes()).hexdigest() == digest
     assert (river_bundle / "manifest.json").read_bytes() == original_manifest

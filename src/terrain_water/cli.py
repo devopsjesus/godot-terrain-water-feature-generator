@@ -17,10 +17,11 @@ def main() -> None:
     generate.add_argument("--config", type=Path, help="JSON scenario; omitted fields use defaults")
     generate.add_argument("--output", type=Path, required=True, help="New result directory")
     landscape = commands.add_parser(
-        "landscape", help="Erode hill country from uplift, rock and outlets; no water yet",
+        "landscape", help="Erode hill country from causes, then add rivers and a lake",
     )
     landscape.add_argument("--seed", type=int, default=101)
     landscape.add_argument("--config", type=Path, help="JSON causes; omitted fields use defaults")
+    landscape.add_argument("--spacing", type=float, default=2.0, choices=(2.0, 4.0, 8.0))
     landscape.add_argument("--output", type=Path, required=True, help="New result directory")
     meander = commands.add_parser(
         "meander", help="Evolve a main river with optional terrain-coupled tributaries",
@@ -48,7 +49,9 @@ def main() -> None:
 
         try:
             causes = load_causes(args.config) if args.config else Causes()
-            report = generate_landscape(args.output, seed=args.seed, causes=causes)
+            report = generate_landscape(
+                args.output, seed=args.seed, causes=causes, spacing=args.spacing,
+            )
         except (ValueError, RuntimeError, OSError) as error:
             parser.exit(1, f"Landscape generation failed: {error}\n")
         print(json.dumps({"output": str(args.output.resolve()), **report["diagnostics"]}, indent=2))

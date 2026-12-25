@@ -25,6 +25,7 @@ from scipy.ndimage import gaussian_filter, map_coordinates
 from scipy.spatial import Voronoi
 
 from terrain_water.flood import flood
+from terrain_water.water import add_water, chains
 
 MAP_SIZE_M = 4000.0
 MAP_SPACING_M = 8.0
@@ -57,6 +58,11 @@ class Causes:
     sediment_river_area_m2: float = 200_000.0
     # How steeply valley floors rise from the river toward the hillsides.
     valley_side_slope: float = 0.012
+    # Climate: flood flow per km2 of catchment, which sets river width and depth.
+    flood_runoff_m3_per_s_per_km2: float = 0.5
+    stream_area_m2: float = 1_000_000.0  # smallest catchment with a visible river
+    # The tallest landslide that may block a river to make the lake. 0 = no slide.
+    landslide_dam_height_m: float = 15.0
 
     def __post_init__(self):
         for item in fields(self):
@@ -64,7 +70,8 @@ class Causes:
             if type(value) not in (int, float) or not np.isfinite(value) or value < 0:
                 raise ValueError(f"{item.name} must be a finite nonnegative number")
         for name in ("spacing_m", "step_years", "erodibility", "critical_slope",
-                     "rock_patch_m", "inherited_patch_m", "sediment_river_area_m2"):
+                     "rock_patch_m", "inherited_patch_m", "sediment_river_area_m2",
+                     "flood_runoff_m3_per_s_per_km2", "stream_area_m2"):
             if getattr(self, name) == 0:
                 raise ValueError(f"{name} must be positive")
         if self.domain_size_m < MAP_SIZE_M + 8 * self.spacing_m:
@@ -124,11 +131,11 @@ def build_mesh(rng: np.random.Generator, causes: Causes) -> Mesh:
 
 
 @njit(cache=True)
-def _erode_channels(z, filled, order, neighbors, distances, cell_area, outlet, rate, exponent):
-    """Route water down the filled surface, then erode from the outlets upward."""
-    receiver = np.arange(z.size)
-    reach = np.ones(z.size)
-    for node in order:
+def _receivers(filled, neighbors, distances, outlet):
+    """Steepest downhill neighbour of every node on a surface without hollows."""
+    receiver = np.arange(filled.size)
+    reach = np.ones(filled.size)
+    for node in range(filled.size):
         steepest = 0.0
         for slot in range(neighbors.shape[1]):
             other = neighbors[node, slot]
@@ -139,6 +146,12 @@ def _erode_channels(z, filled, order, neighbors, distances, cell_area, outlet, r
                 steepest = slope
                 receiver[node] = other
                 reach[node] = distances[node, slot]
+    return receiver, reach
+
+
+@njit(cache=True)
+def _erode_channels(z, order, receiver, reach, cell_area, rate, exponent):
+    """Accumulate drainage area, then erode from the outlets upward."""
     area = cell_area.copy()
     for index in range(order.size - 1, -1, -1):
         node = order[index]
@@ -201,14 +214,21 @@ def _fill_valleys(z, neighbors, distances, area, outlet, grade, river_area, side
     return filled
 
 
-def _route(mesh: Mesh, z: np.ndarray, rate: np.ndarray, exponent: float) -> np.ndarray:
-    """Drainage area of the surface; a nonzero `rate` also erodes `z` in place."""
+def _route(
+    mesh: Mesh, z: np.ndarray, rate: np.ndarray, exponent: float,
+) -> tuple[np.ndarray, np.ndarray]:
+    """Receivers and drainage area of the surface; a nonzero `rate` also erodes `z`."""
     filled = z.copy()
     order = flood(filled, mesh.neighbors, mesh.outlet)
-    return _erode_channels(
-        z, filled, order, mesh.neighbors, mesh.distances, mesh.cell_area, mesh.outlet,
-        rate, exponent,
+    receiver, reach = _receivers(filled, mesh.neighbors, mesh.distances, mesh.outlet)
+    return receiver, _erode_channels(
+        z, order, receiver, reach, mesh.cell_area, rate, exponent,
     )
+
+
+def drainage(mesh: Mesh, z: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    """Where each node drains and how much land drains through it."""
+    return _route(mesh, z.copy(), np.zeros(len(z)), 1.0)
 
 
 def deposit(
@@ -221,7 +241,7 @@ def deposit(
         z, mesh.neighbors, mesh.distances, area, mesh.outlet, causes.sediment_grade,
         causes.sediment_river_area_m2, causes.valley_side_slope,
     )
-    return ground, _route(mesh, ground.copy(), np.zeros(len(z)), causes.area_exponent)
+    return ground, drainage(mesh, ground)[1]
 
 
 def _noise(rng: np.random.Generator, side: int, patch_cells: float) -> np.ndarray:
@@ -265,7 +285,7 @@ def evolve(seed: int, causes: Causes = Causes()) -> tuple[Mesh, np.ndarray, np.n
     substeps = max(1, int(np.ceil(causes.step_years / stable)))
 
     def erode(years: float) -> np.ndarray:
-        return _route(mesh, z, rock * years, causes.area_exponent)
+        return _route(mesh, z, rock * years, causes.area_exponent)[1]
 
     for _ in range(round(causes.years / causes.step_years)):
         z[~mesh.outlet] += causes.uplift_m_per_year * causes.step_years
@@ -305,7 +325,7 @@ def load_causes(path: Path) -> Causes:
     return Causes(**data)
 
 
-def _preview(z: np.ndarray, spacing: float, seed: int, output: Path) -> None:
+def _preview(water, spacing: float, seed: int, output: Path) -> None:
     from matplotlib import colormaps
     from matplotlib.backends.backend_agg import FigureCanvasAgg
     from matplotlib.colors import LightSource, ListedColormap
@@ -315,19 +335,32 @@ def _preview(z: np.ndarray, spacing: float, seed: int, output: Path) -> None:
     FigureCanvasAgg(figure)
     axis = figure.subplots()
     extent = [0, MAP_SIZE_M, 0, MAP_SIZE_M]
+    stride = max(1, round(MAP_SPACING_M / spacing))
+    z = water.ground[::stride, ::stride]
     # Skip the blue end of the ramp: low ground here is not water.
     land = ListedColormap(colormaps["terrain"](np.linspace(0.25, 1, 256)))
     axis.imshow(z, origin="lower", extent=extent, cmap=land)
-    axis.imshow(LightSource(315, 40).hillshade(z, vert_exag=2, dx=spacing, dy=spacing),
+    axis.imshow(LightSource(315, 40).hillshade(z, vert_exag=2, dx=MAP_SPACING_M,
+                                               dy=MAP_SPACING_M),
                 origin="lower", extent=extent, cmap="gray", alpha=0.6)
-    axis.set(title=f"Eroded landscape, seed {seed} (no water yet)", xlabel="x (m)",
-             ylabel="y (m)")
+    lake = water.lake_id[::stride, ::stride] >= 0
+    axis.imshow(np.ma.masked_where(~lake, lake), origin="lower", extent=extent,
+                cmap=ListedColormap(["#1d5f99"]))
+    for river in water.rivers:
+        axis.plot(*np.transpose(river["points_xy_m"]), color="#1d5f99",
+                  linewidth=max(0.6, np.median(river["width_m"]) / 8))
+    axis.set(title=f"Seed {seed}", xlabel="x (m)", ylabel="y (m)", xlim=(0, MAP_SIZE_M),
+             ylim=(0, MAP_SIZE_M))
     figure.savefig(output, dpi=150)
 
 
-def generate_landscape(output: Path, *, seed: int = 101, causes: Causes = Causes()) -> dict:
+def generate_landscape(
+    output: Path, *, seed: int = 101, causes: Causes = Causes(), spacing: float = 2.0,
+) -> dict:
     if isinstance(seed, bool) or not isinstance(seed, int) or seed < 0:
         raise ValueError("seed must be a nonnegative integer")
+    if spacing not in (2.0, 4.0, 8.0):
+        raise ValueError("Map spacing must be 2, 4 or 8 meters")
     output = output.resolve()
     if output.exists():
         raise FileExistsError(f"Output already exists: {output}")
@@ -335,43 +368,58 @@ def generate_landscape(output: Path, *, seed: int = 101, causes: Causes = Causes
     mesh, bedrock, area = evolve(seed, causes)
     ground, area = deposit(mesh, bedrock, area, causes)
     sediment = float((ground - bedrock) @ mesh.cell_area)
-    spacing = MAP_SPACING_M
-    surface = crop(mesh, ground, causes, spacing)
+    origin = (causes.domain_size_m - MAP_SIZE_M) / 2
+    water = add_water(
+        chains(drainage(mesh, ground)[0], area, causes.stream_area_m2), mesh.points, area,
+        crop(mesh, ground, causes, spacing), spacing, origin,
+        causes.flood_runoff_m3_per_s_per_km2, causes.landslide_dam_height_m,
+        np.random.default_rng([seed, 1]),
+    )
     output.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(prefix=f".{output.name}-", dir=output.parent) as temp:
         staging = Path(temp) / "bundle"
         staging.mkdir()
         np.savez_compressed(
-            staging / "fields.npz", elevation_m=surface, water_elevation_m=surface,
-            water_depth_m=np.zeros_like(surface),
-            lake_id=np.full(surface.shape, -1, dtype=np.int32),
+            staging / "fields.npz", elevation_m=water.ground, water_elevation_m=water.level,
+            water_depth_m=water.level - water.ground, lake_id=water.lake_id,
         )
         np.savez_compressed(
             staging / "domain.npz", points_xy_m=mesh.points, elevation_m=ground,
             bedrock_elevation_m=bedrock, drainage_area_m2=area,
         )
-        _preview(surface, spacing, seed, staging / "preview.png")
+        (staging / "rivers.json").write_text(
+            json.dumps(water.rivers, allow_nan=False) + "\n", encoding="utf-8",
+        )
+        (staging / "lakes.json").write_text(
+            json.dumps(water.lakes, indent=2, allow_nan=False) + "\n", encoding="utf-8",
+        )
+        _preview(water, spacing, seed, staging / "preview.png")
         report = {
             "schema_version": 1, "bundle_type": "landscape",
             "validation_status": "experimental_model_not_calibrated",
             "seed": seed, "causes": asdict(causes),
             "coordinates": {
                 "units": "m", "origin": [0.0, 0.0], "sample_location": "nodes",
-                "spacing_m": spacing, "shape_yx": list(surface.shape),
-                "map_origin_in_domain_m": (causes.domain_size_m - MAP_SIZE_M) / 2,
+                "spacing_m": spacing, "shape_yx": list(water.ground.shape),
+                "map_origin_in_domain_m": origin,
             },
             "diagnostics": {
-                "elevation_range_m": float(np.ptp(surface)),
+                "elevation_range_m": float(np.ptp(water.ground)),
                 "domain_sediment_m3": sediment,
                 "maximum_sediment_m": float(np.max(ground - bedrock)),
+                "river_reaches": len(water.rivers),
+                "lake_area_m2": water.lakes[0]["area_m2"] if water.lakes else 0.0,
+                "rejected_dam_sites": water.rejected_dam_sites,
                 "seconds": time.perf_counter() - started,
             },
             "limitations": [
-                "No water: rivers and lakes are not modelled yet.",
+                "River width and depth follow empirical flow relations; no flow is simulated.",
+                "The landslide is placed by rule; its failure and lake infill are not modelled.",
+                "Rivers follow the drainage lines; they do not yet meander.",
                 "Valley fill is a graded-river approximation, not simulated sediment transport; "
                 "its volume is not balanced against what was eroded.",
                 "Time and erosion rates are not calibrated to a real place.",
-                "Detail finer than the mesh spacing is interpolated, not modelled.",
+                "Terrain detail finer than the mesh spacing is interpolated, not modelled.",
             ],
             "sha256": {
                 path.name: hashlib.sha256(path.read_bytes()).hexdigest()

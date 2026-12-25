@@ -10,29 +10,27 @@ not scientific prediction.
 
 ## Status
 
-No map is good enough for the game yet. The land, including flat sediment-filled
-valley floors, misses at most 1 of the 8 terrain measures on ten seeds. It has no
-water, and its slopes carry more gullies than most real hills.
+The numbers pass for the first time; the visual review is next. Seeds 101 to 105
+all meet the must-haves and four of five pass the measures, as do four of five
+unseen seeds (201 to 205).
 
 | Piece | What it does | Gap |
 | --- | --- | --- |
-| `landscape` | Erodes hill country from uplift, rock and outlets, then fills valleys with sediment | No water yet; not exportable to Godot |
-| `generate` | Landlab erosion and deposition, then lake filling | Starts from a prescribed valley and bowl |
-| `meander` | meanderpy bend migration, optional Landlab tributaries | Flat floodplain; terrain never constrains the river; one-way coupling |
-| `export-godot` | M Terrain heights, Waterways paths, lake mesh | Plain preview materials |
+| `landscape` | Erosion, valley fill, rivers sized by flow and a landslide-dammed lake | Rivers too straight; lakes longer and more branched than real ones |
+| `export-godot` | M Terrain heights, Waterways paths, lake mesh | Plain materials, unbaked water |
+| `generate` | Earlier Landlab catchment model | Starts from a prescribed valley and bowl |
+| `meander` | Earlier meanderpy migration experiment | Terrain never constrains the river |
 
 ## Roadmap
 
 The first target is one case: a 4 km hill-country river valley with a lake.
 
 1. **Define done** (agreed): see [definition of done](docs/definition-of-done.md).
-2. **Build the landscape.** Erode a domain larger than the final crop, with
-   uneven rock and outlets, until drainage branches and valleys have relief.
-3. **Derive water from terrain.** Discharge sets width and depth; filled
-   depressions set lake levels. A lake needs a cause, such as subsidence or a dam.
-4. **Add meanders** on gentle reaches only, making them respect valley walls,
-   then reconnect tributaries. Hill-country rivers bend only gently.
-5. **Export and judge**, with slope and wetness materials.
+2. **Build the landscape** (done): erosion and valley fill from causes.
+3. **Derive water from terrain** (done): flow sets width and depth; a landslide
+   makes the lake.
+4. **Add meanders** on gentle reaches only, making them respect valley walls.
+5. **Export and judge**, with better materials and your eyes on the fixed views.
 
 Coasts, bays and swamps come after this passes. Every task should move one of
 the checks from step 1, and artifacts get fixed in the model, not by a cleanup
@@ -79,44 +77,48 @@ but unverified.
 Output directories are never overwritten.
 
 ```powershell
-# Hill country from causes only (a few minutes; no water yet)
+# A hill-country map with rivers and a lake (about a minute)
 terrain-water landscape --seed 101 --output .\generated\landscape-101
-python .\tools\references.py score --terrain-only .\generated\landscape-101
+python .\tools\references.py score .\generated\landscape-101
+terrain-water export-godot --source .\generated\landscape-101 --output .\generated\godot-landscape-101
 
-# Catchment erosion and lakes
+# Earlier experiments
 terrain-water generate --config .\examples\quickstart.json --output .\generated\quickstart
-
-# Migrating main river with erosion-derived tributaries
 terrain-water meander --seed 101 --spacing 2 --migration-years 112.5 --tributaries --output .\generated\meander
-
-# Godot data from a meander bundle
-terrain-water export-godot --source .\generated\meander --output .\generated\godot-meander
 ```
 
 `landscape` takes `--config` with any of the causes in
-[landscape.py](src/terrain_water/landscape.py), such as uplift, rock variation,
-soil creep or sediment load. It erodes an 8 km domain and keeps the central 4 km
-at 8 m spacing. Valley floors come from a graded-river approximation: sediment
-builds up to the slope each river needs to carry its load. It does not track
-grains or balance the volume. `"sediment_grade": 0` turns it off.
+[landscape.py](src/terrain_water/landscape.py): uplift, rock variation, soil
+creep, sediment load, flood runoff, landslide height and so on. It erodes an 8 km
+domain and keeps the central 4 km, sampled at 2 m.
 
-`generate` bundles cannot be exported to Godot yet. `meander` bundles are
-labeled `experimental_model_not_calibrated`: timing is uncalibrated, width and
-depth are fixed inputs, no velocity or sediment budget is solved, and no lake is
-created from a cutoff.
+- **Valley floors** are a graded-river approximation: sediment builds up to the
+  slope each river needs to carry its load. No grains are tracked and the volume
+  is not balanced. `"sediment_grade": 0` turns it off.
+- **Rivers** follow the drainage lines. Width and depth come from empirical flow
+  relations; no flow is simulated.
+- **The lake** forms behind a slide placed where valley sides stand highest.
+  Smaller slides are tried if the tallest finds no usable site. A site is used
+  only if a river enters it and the lake is 0.02 to 0.8 km2, so lake area is set
+  by construction rather than tested.
+
+`generate` bundles cannot be exported to Godot. `landscape` and `meander` bundles
+are labeled `experimental_model_not_calibrated`.
 
 ### Godot preview
 
 ```powershell
-python .\tools\install_godot_preview.py --project C:\path\to\game
-godot --path C:\path\to\game res://TerrainWaterPreview/preview.tscn -- --data=C:\absolute\path\to\godot-meander
+python .\tools\install_godot_preview.py --project .\generated\godot-project
+godot --headless --path .\generated\godot-project --import
+godot --path .\generated\godot-project -- --data=C:\absolute\path\to\godot-landscape-101
 ```
 
-This adds a separate inspection scene, using the plugin versions pinned in
-`godot/dependencies.json`. Open the project in Godot once first to import them.
-Controls: **WASD** and **Q/E** to move, **Space** or right mouse to look,
-**Shift** for speed, **1-5** for preset views, **Esc** to release the mouse.
-Add `--smoke` with `--headless` for data checks, or `--capture=<png>` for a
+The installer creates that standalone project if it does not exist; point
+`--project` at a game project to add a separate inspection scene there instead.
+It uses the plugin versions pinned in `godot/dependencies.json`. Controls:
+**1-4** for the fixed views, **WASD** and **Q/E** to move, **Space** or right
+mouse to look, **Shift** for speed, **Esc** to release the mouse. Add `--smoke`
+with `--headless` for data checks, or `--view=N --capture=<png>` for a
 screenshot. `tests/test_preview_geometry.gd` checks the adapter's mesh code.
 
 ## Model choices so far

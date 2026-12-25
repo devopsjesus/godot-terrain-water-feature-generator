@@ -16,6 +16,7 @@ var manifest: Dictionary
 var rivers: Array = []
 var loaded_rivers: Array[Node3D] = []
 var mouse_look_toggled: bool = false
+var start_view: int = 1
 
 
 func _ready() -> void:
@@ -26,6 +27,8 @@ func _ready() -> void:
 			smoke = true
 		elif argument.begins_with("--capture="):
 			capture_path = argument.trim_prefix("--capture=")
+		elif argument.begins_with("--view="):
+			start_view = int(argument.trim_prefix("--view="))
 	_make_view()
 	var rendered := DisplayServer.get_name() != "headless"
 	if not rendered and not smoke:
@@ -91,10 +94,11 @@ func _ready() -> void:
 				_fail("M Terrain heights do not match exported nodes within 1 mm")
 				return
 	status.text = (
-		"Procedural terrain preview | M Terrain + Waterways (unbaked flow/foam)\n"
+		"Terrain preview | M Terrain + Waterways (unbaked flow/foam)\n"
 		+ "Space toggles look; WASD move; Q/E down/up; Shift fast; wheel speed\n"
-		+ "1 bend | 2 lake | 3 upper valley | 4 overview | 5 mouths | Esc release mouse"
+		+ "1 whole map | 2 from the outlet | 3 lake inlet | 4 on the river | Esc release mouse"
 	)
+	_focus(start_view)
 	if rendered:
 		print("TERRAIN_WATER_PREVIEW_OK rivers=%s lake_triangles=%s height_error_limit_m=0.001" % [
 			loaded_rivers.size(), int(manifest.diagnostics.lake_index_count) / 3,
@@ -107,7 +111,7 @@ func _ready() -> void:
 		if DisplayServer.get_name() == "headless":
 			_fail("Screenshot capture requires a rendering display")
 			return
-		for frame in range(30):
+		for frame in range(180):
 			await RenderingServer.frame_post_draw
 		var error := get_viewport().get_texture().get_image().save_png(capture_path)
 		if error != OK:
@@ -177,6 +181,8 @@ func _make_terrain(cache: String) -> void:
 	terrain.region_quad_count = settings.region_quad_count
 	terrain.terrain_quad_count = Vector2i(settings.terrain_quad_count_xy[0], settings.terrain_quad_count_xy[1])
 	terrain.regions_visible = 64
+	# The default limit of 1000 quads drops the far half of a 4 km map.
+	terrain.max_quad_visible = terrain.terrain_quad_count.x * terrain.terrain_quad_count.y
 	terrain.physics_update_loop_enabled = false
 	terrain.chunks_update_loop_enabled = false
 	var distances := PackedInt32Array()
@@ -453,23 +459,100 @@ func _make_view() -> void:
 	layer.add_child(status)
 
 
+func _map_extent() -> Vector2:
+	if manifest.is_empty():
+		return Vector2(4000, 4000)
+	var valid: Array = manifest.coordinates.valid_shape_yx
+	var spacing: float = manifest.coordinates.spacing_m
+	return Vector2((int(valid[1]) - 1) * spacing, (int(valid[0]) - 1) * spacing)
+
+
+# Points of the river through the lake, or else the widest, from headwater to outlet.
+func _main_river() -> PackedVector3Array:
+	var by_id := {}
+	for river in rivers:
+		by_id[int(river.id)] = river
+	var start = null
+	for river in rivers:
+		if int(river.start_lake_id) >= 0:
+			start = river
+			break
+		if int(river.downstream_reach) < 0 and (start == null or river.full_width_m[-1] > start.full_width_m[-1]):
+			start = river
+	if start == null:
+		return PackedVector3Array()
+	var chain: Array = [start]
+	while true:
+		var widest = null
+		for river in rivers:
+			if int(river.downstream_reach) == int(chain[0].id) and (widest == null or river.full_width_m[-1] > widest.full_width_m[-1]):
+				widest = river
+		if widest == null:
+			break
+		chain.push_front(widest)
+	while by_id.has(int(chain[-1].downstream_reach)):
+		chain.append(by_id[int(chain[-1].downstream_reach)])
+	var points := PackedVector3Array()
+	for river in chain:
+		for point in river.points_xyz_m:
+			points.append(Vector3(point[0], point[1], point[2]))
+	return points
+
+
+func _ground(x: float, z: float) -> float:
+	if heights.is_empty():
+		return 0.0
+	var width: int = manifest.coordinates.shape_yx[1]
+	var spacing: float = manifest.coordinates.spacing_m
+	var extent := _map_extent()
+	var column := int(round(clampf(x, 0, extent.x) / spacing))
+	var row := int(round(clampf(z, 0, extent.y) / spacing))
+	return heights[row * width + column]
+
+
+func _look(from: Vector3, to: Vector3, up: Vector3 = Vector3.UP) -> void:
+	camera.position = from
+	camera.look_at_from_position(from, to, up)
+
+
+# The four fixed review views, placed from map features so they work for any map.
 func _focus(preset: int) -> void:
+	var extent := _map_extent()
+	var center := Vector3(extent.x / 2, 0, extent.y / 2)
+	center.y = _ground(center.x, center.z)
+	var river := _main_river()
+	if preset == 1 or river.size() < 8:
+		_look(center + Vector3(0, extent.y * 0.72, 0), center, Vector3.FORWARD)
+		return
+	var last := river.size() - 1
 	match preset:
-		1:
-			camera.position = Vector3(2180, 170, 3400)
-			camera.look_at(Vector3(2020, 5, 3250))
 		2:
-			camera.position = Vector3(2550, 600, 2700)
-			camera.look_at(Vector3(2000, 0, 1700))
+			# High above and beyond the outlet, looking upstream.
+			var outlet := river[last]
+			var away := Vector3(outlet.x - center.x, 0, outlet.z - center.z).normalized()
+			_look(outlet + away * 250 + Vector3(0, 450, 0), outlet.lerp(center, 0.6))
 		3:
-			camera.position = Vector3(2200, 220, 3950)
-			camera.look_at(Vector3(2000, 5, 3650))
+			# Just above where the main river enters the lake, looking across it.
+			var inlet := river[river.size() / 2]
+			var lake := Vector3.ZERO
+			var count := 0
+			for data in rivers:
+				if int(data.end_lake_id) >= 0 and (count == 0 or data.full_width_m[-1] > count):
+					var p: Array = data.points_xyz_m[-1]
+					inlet = Vector3(p[0], p[1], p[2])
+					count = data.full_width_m[-1]
+			for data in rivers:
+				if int(data.start_lake_id) >= 0:
+					var p: Array = data.points_xyz_m[0]
+					lake = Vector3(p[0], p[1], p[2])
+			if lake == Vector3.ZERO:
+				lake = center
+			_look(inlet + Vector3(0, 20, 0), Vector3(lake.x, inlet.y, lake.z))
 		4:
-			camera.position = Vector3(2000, 3300, 4100)
-			camera.look_at(Vector3(2000, 0, 2000))
-		5:
-			camera.position = Vector3(2160, 180, 2780)
-			camera.look_at(Vector3(1998, 0, 2480))
+			# Ten metres above the river halfway along, looking upstream.
+			var here := river[river.size() / 2]
+			var ahead := river[maxi(river.size() / 2 - 20, 0)]
+			_look(here + Vector3(0, 10, 0), ahead + Vector3(0, 4, 0))
 
 
 func _process(delta: float) -> void:
@@ -502,7 +585,7 @@ func _unhandled_input(event: InputEvent) -> void:
 		elif event.keycode == KEY_SPACE:
 			mouse_look_toggled = not mouse_look_toggled
 			Input.mouse_mode = Input.MOUSE_MODE_CAPTURED if mouse_look_toggled or Input.is_mouse_button_pressed(MOUSE_BUTTON_RIGHT) else Input.MOUSE_MODE_VISIBLE
-		elif event.keycode >= KEY_1 and event.keycode <= KEY_5:
+		elif event.keycode >= KEY_1 and event.keycode <= KEY_4:
 			_focus(event.keycode - KEY_0)
 
 

@@ -56,8 +56,8 @@ All four fail.
 
 ## Fixed views
 
-To be added to the Godot preview before the first visual review. Each is placed
-from map features, so it works for any seed:
+Keys 1 to 4 in the Godot preview. Each is placed from map features, so it works
+for any seed:
 
 1. Straight down, whole map.
 2. High above the river outlet, looking upstream.

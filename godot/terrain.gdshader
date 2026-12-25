@@ -21,7 +21,9 @@ void vertex() {
 }
 
 void fragment() {
-	vec3 grass = mix(vec3(0.26, 0.38, 0.17), vec3(0.48, 0.44, 0.29), smoothstep(5.0, 30.0, height_m));
-	ALBEDO = mix(grass, vec3(0.38, 0.35, 0.29), smoothstep(0.1, 0.5, steepness));
+	// Damp green floors, drier high ground, bare soil on steep sides.
+	vec3 floor_green = mix(vec3(0.20, 0.34, 0.14), vec3(0.30, 0.40, 0.17), smoothstep(0.003, 0.02, steepness));
+	vec3 grass = mix(floor_green, vec3(0.46, 0.43, 0.26), smoothstep(60.0, 220.0, height_m));
+	ALBEDO = mix(grass, vec3(0.40, 0.35, 0.28), smoothstep(0.03, 0.2, steepness));
 	ROUGHNESS = 0.95;
 }

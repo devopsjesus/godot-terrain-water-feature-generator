@@ -5,6 +5,7 @@ import pytest
 
 from terrain_water import landscape
 from terrain_water.flood import fill_depressions
+from terrain_water.godot_export import export_godot
 
 SMALL = {"domain_size_m": 5600.0, "spacing_m": 80.0, "years": 100_000.0}
 
@@ -82,19 +83,21 @@ def test_valley_fill_only_adds_ground_and_grades_the_rivers():
 def test_bundle_is_repeatable_seeded_and_protected(tmp_path):
     causes = landscape.Causes(**SMALL)
     first, again, other = (tmp_path / name for name in ("a", "b", "c"))
-    report = landscape.generate_landscape(first, seed=5, causes=causes)
-    landscape.generate_landscape(again, seed=5, causes=causes)
-    landscape.generate_landscape(other, seed=6, causes=causes)
+    report = landscape.generate_landscape(first, seed=5, causes=causes, spacing=8)
+    landscape.generate_landscape(again, seed=5, causes=causes, spacing=8)
+    landscape.generate_landscape(other, seed=6, causes=causes, spacing=8)
     maps = []
     for path in (first, again, other):
         with np.load(path / "fields.npz") as data:
             maps.append(data["elevation_m"])
+            assert np.all(data["water_depth_m"] >= 0) and np.any(data["water_depth_m"] > 0)
     assert maps[0].shape == (501, 501) and np.isfinite(maps[0]).all()
     np.testing.assert_array_equal(maps[0], maps[1])
     assert not np.allclose(maps[0], maps[2])
     assert json.loads((first / "manifest.json").read_text())["causes"] == report["causes"]
+    export_godot(first, tmp_path / "godot")
     with pytest.raises(FileExistsError):
-        landscape.generate_landscape(first, seed=5, causes=causes)
+        landscape.generate_landscape(first, seed=5, causes=causes, spacing=8)
 
 
 def test_unknown_or_impossible_causes_fail(tmp_path):

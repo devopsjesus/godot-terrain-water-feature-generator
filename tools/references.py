@@ -258,25 +258,37 @@ def measure_site(site: dict) -> dict:
     }
 
 
-def _main_stem(reaches: list[dict]) -> dict:
-    """Follow the widest branch upstream from the outlet."""
+def _main_stem(reaches: list[dict]) -> list[dict]:
+    """The river through the lake, or else the widest, in pieces split at lakes.
+
+    Reference sites are chosen so their largest river flows through the lake.
+    """
+    by_id = {r["id"]: r for r in reaches}
     upstream: dict[int, list[dict]] = {}
     for reach in reaches:
         upstream.setdefault(reach["downstream_reach"], []).append(reach)
-    node = max(upstream[-1], key=lambda r: r["width_m"][-1])
+    spill = next((r for r in reaches if r["start_lake_id"] >= 0), None)
+    node = spill or max(upstream[-1], key=lambda r: r["width_m"][-1])
     chain = [node]
     while node["id"] in upstream:
         node = max(upstream[node["id"]], key=lambda r: r["width_m"][-1])
         chain.append(node)
     chain.reverse()
-    return {
-        "xy": np.concatenate([r["points_xy_m"] for r in chain]),
-        "width": float(np.median(np.concatenate([r["width_m"] for r in chain]))),
-    }
+    while chain[-1]["downstream_reach"] in by_id:
+        chain.append(by_id[chain[-1]["downstream_reach"]])
+    pieces: list[list[dict]] = [[]]
+    for reach in chain:
+        if reach["start_lake_id"] >= 0 and pieces[-1]:
+            pieces.append([])
+        pieces[-1].append(reach)
+    return [{
+        "xy": np.concatenate([r["points_xy_m"] for r in piece]),
+        "width": float(np.median(np.concatenate([r["width_m"] for r in piece]))),
+    } for piece in pieces]
 
 
 def measure_bundle(source: Path) -> dict:
-    """Measure a generate, meander or earlier river bundle at the reference spacing."""
+    """Measure a generate, meander, landscape or earlier river bundle at 8 m spacing."""
     manifest = json.loads((source / "manifest.json").read_text(encoding="utf-8"))
     stride = metrics.SPACING_M / manifest["coordinates"]["spacing_m"]
     if stride != int(stride) or stride < 1:
@@ -288,15 +300,18 @@ def measure_bundle(source: Path) -> dict:
             surface, depth = data["water_elevation_m"], data["water_depth_m"]
         else:
             surface, depth = data["lake_water_elevation_m"], data["lake_depth_m"]
-        lake = (data["lake_id"][take, take] >= 0) & (depth[take, take] > 0)
-        z = np.where(lake, surface[take, take], z)
+        wet = depth[take, take] > 0
+        lake = (data["lake_id"][take, take] >= 0) & wet
+        # Elevation surveys see the water surface, not the bed.
+        z = np.where(wet, surface[take, take], z)
     if z.shape != (NODES, NODES):
         raise ValueError("Only 4 km maps can be compared with the references")
     result = {**metrics.terrain_metrics(z, lake), **metrics.lake_metrics(lake)}
     result["sinuosity"] = result["wavelength_widths"] = None
     if (source / "rivers.json").exists():
-        stem = _main_stem(json.loads((source / "rivers.json").read_text(encoding="utf-8")))
-        result["sinuosity"] = metrics.sinuosity([stem["xy"]])
+        stems = _main_stem(json.loads((source / "rivers.json").read_text(encoding="utf-8")))
+        result["sinuosity"] = metrics.sinuosity([s["xy"] for s in stems])
+        stem = max(stems, key=lambda s: len(s["xy"]))
         wavelength = metrics.meander_wavelength(stem["xy"], stem["width"])
         if wavelength and (result["sinuosity"] or 0) >= 1.1:
             result["wavelength_widths"] = wavelength / stem["width"]

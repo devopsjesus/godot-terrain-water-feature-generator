@@ -1,6 +1,6 @@
 import json
 
-from tools.references import allowed_misses, hard_checks, judge
+from tools.references import _main_stem, allowed_misses, hard_checks, judge
 
 
 def test_missing_and_out_of_range_measurements_are_misses():
@@ -14,6 +14,19 @@ def test_allowed_misses_judges_each_site_against_the_others():
     allowed, misses = allowed_misses(references)
     assert misses == [0] * 8 + [1, 1]  # only the two extremes fall outside
     assert allowed == 1
+
+
+def test_main_river_is_the_one_through_the_lake():
+    def reach(identity, downstream, x, width, start=-1, end=-1):
+        return {
+            "id": identity, "downstream_reach": downstream, "width_m": [width, width],
+            "points_xy_m": [[x, 0], [x, 10]], "start_lake_id": start, "end_lake_id": end,
+        }
+
+    stems = _main_stem([
+        reach(0, 1, 1.0, 5, end=0), reach(1, -1, 2.0, 6, start=0), reach(2, -1, 9.0, 30),
+    ])
+    assert [s["xy"][0, 0] for s in stems] == [1.0, 2.0]  # split where it crosses the lake
 
 
 def test_hard_checks_need_downhill_water_and_a_river_through_the_lake(tmp_path):

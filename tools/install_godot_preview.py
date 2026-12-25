@@ -13,6 +13,14 @@ from pathlib import Path, PurePosixPath
 
 def install(project: Path, downloads: Path | None = None) -> None:
     project = project.resolve()
+    if not project.exists():
+        # A standalone inspection project, so no game project has to be touched.
+        project.mkdir(parents=True)
+        (project / "project.godot").write_text(
+            'config_version=5\n\n[application]\n\nconfig/name="TerrainWaterPreview"\n'
+            'run/main_scene="res://TerrainWaterPreview/preview.tscn"\n',
+            encoding="utf-8",
+        )
     if not (project / "project.godot").is_file():
         raise ValueError(f"No project.godot in {project}")
     templates = Path(__file__).resolve().parents[1] / "godot"
