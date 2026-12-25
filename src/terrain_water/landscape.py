@@ -61,6 +61,10 @@ class Causes:
     # Climate: flood flow per km2 of catchment, which sets river width and depth.
     flood_runoff_m3_per_s_per_km2: float = 0.5
     stream_area_m2: float = 1_000_000.0  # smallest catchment with a visible river
+    # How far a freely eroding bend has moved, in channel widths. 0 = no meanders.
+    meander_widths: float = 10.0
+    # Manning's n of the channel bed; 0.035 suits a clean natural stream (Chow, 1959).
+    channel_roughness: float = 0.035
     # The tallest landslide that may block a river to make the lake. 0 = no slide.
     landslide_dam_height_m: float = 15.0
 
@@ -71,7 +75,7 @@ class Causes:
                 raise ValueError(f"{item.name} must be a finite nonnegative number")
         for name in ("spacing_m", "step_years", "erodibility", "critical_slope",
                      "rock_patch_m", "inherited_patch_m", "sediment_river_area_m2",
-                     "flood_runoff_m3_per_s_per_km2", "stream_area_m2"):
+                     "flood_runoff_m3_per_s_per_km2", "stream_area_m2", "channel_roughness"):
             if getattr(self, name) == 0:
                 raise ValueError(f"{name} must be positive")
         if self.domain_size_m < MAP_SIZE_M + 8 * self.spacing_m:
@@ -373,7 +377,7 @@ def generate_landscape(
         chains(drainage(mesh, ground)[0], area, causes.stream_area_m2), mesh.points, area,
         crop(mesh, ground, causes, spacing), spacing, origin,
         causes.flood_runoff_m3_per_s_per_km2, causes.landslide_dam_height_m,
-        np.random.default_rng([seed, 1]),
+        causes.meander_widths, causes.channel_roughness, np.random.default_rng([seed, 1]),
     )
     output.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(prefix=f".{output.name}-", dir=output.parent) as temp:
@@ -409,13 +413,15 @@ def generate_landscape(
                 "maximum_sediment_m": float(np.max(ground - bedrock)),
                 "river_reaches": len(water.rivers),
                 "lake_area_m2": water.lakes[0]["area_m2"] if water.lakes else 0.0,
+                "meander_cutoffs": water.cutoffs,
                 "rejected_dam_sites": water.rejected_dam_sites,
                 "seconds": time.perf_counter() - started,
             },
             "limitations": [
                 "River width and depth follow empirical flow relations; no flow is simulated.",
                 "The landslide is placed by rule; its failure and lake infill are not modelled.",
-                "Rivers follow the drainage lines; they do not yet meander.",
+                "Meanders are kinematic bank erosion between fixed junctions; junctions and "
+                "valley floors do not move, and cutoffs leave no oxbow lakes.",
                 "Valley fill is a graded-river approximation, not simulated sediment transport; "
                 "its volume is not balanced against what was eroded.",
                 "Time and erosion rates are not calibrated to a real place.",

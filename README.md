@@ -10,13 +10,13 @@ not scientific prediction.
 
 ## Status
 
-The numbers pass for the first time; the visual review is next. Seeds 101 to 105
-all meet the must-haves and four of five pass the measures, as do four of five
-unseen seeds (201 to 205).
+The numbers pass; your visual review is next. Seeds 101 to 105 all meet the
+must-haves and four of five pass the measures, as do four of five unseen seeds
+(201 to 205).
 
 | Piece | What it does | Gap |
 | --- | --- | --- |
-| `landscape` | Erosion, valley fill, rivers sized by flow and a landslide-dammed lake | Rivers too straight; lakes longer and more branched than real ones |
+| `landscape` | Erosion, valley fill, meandering rivers sized by flow and a landslide-dammed lake | Lakes longer and more branched than real ones; busier slopes than real hills |
 | `export-godot` | M Terrain heights, Waterways paths, lake mesh | Plain materials, unbaked water |
 | `generate` | Earlier Landlab catchment model | Starts from a prescribed valley and bowl |
 | `meander` | Earlier meanderpy migration experiment | Terrain never constrains the river |
@@ -29,7 +29,8 @@ The first target is one case: a 4 km hill-country river valley with a lake.
 2. **Build the landscape** (done): erosion and valley fill from causes.
 3. **Derive water from terrain** (done): flow sets width and depth; a landslide
    makes the lake.
-4. **Add meanders** on gentle reaches only, making them respect valley walls.
+4. **Add meanders** (done): bends grow where the slope is gentle and stop at
+   valley walls.
 5. **Export and judge**, with better materials and your eyes on the fixed views.
 
 Coasts, bays and swamps come after this passes. Every task should move one of
@@ -95,8 +96,13 @@ domain and keeps the central 4 km, sampled at 2 m.
 - **Valley floors** are a graded-river approximation: sediment builds up to the
   slope each river needs to carry its load. No grains are tracked and the volume
   is not balanced. `"sediment_grade": 0` turns it off.
-- **Rivers** follow the drainage lines. Width and depth come from empirical flow
-  relations; no flow is simulated.
+- **Rivers** get width and depth from empirical flow relations; no flow is
+  simulated.
+- **Meanders** grow by curvature-driven bank erosion (Howard and Knutson, 1984,
+  using meanderpy) between each river's junctions. Banks erode less the higher
+  they stand, so valley walls confine the bends. Streams steeper than the
+  meandering limit keep their line. `meander_widths` sets how far bends travel;
+  it is a tuned amount, not a simulated time.
 - **The lake** forms behind a slide placed where valley sides stand highest.
   Smaller slides are tried if the tallest finds no usable site. A site is used
   only if a river enters it and the lake is 0.02 to 0.8 km2, so lake area is set

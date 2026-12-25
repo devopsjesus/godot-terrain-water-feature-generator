@@ -12,6 +12,9 @@ import numpy as np
 from scipy.ndimage import gaussian_filter, gaussian_filter1d, label, map_coordinates
 from scipy.spatial import cKDTree
 
+from terrain_water.bends import migrate
+from terrain_water.tributaries import _intersects
+
 MINIMUM_WIDTH_M = 4.0
 POINT_SPACING_M = 4.0
 BANK_SLOPE = 0.6
@@ -302,6 +305,46 @@ def cut_at_lake(
     return result, floor
 
 
+def add_bends(
+    reaches: list[Reach], ground: np.ndarray, lake: np.ndarray, spacing: float, runoff: float,
+    retreat_widths: float, roughness: float, rng: np.random.Generator,
+) -> int:
+    """Let each reach meander between its fixed ends; return the number of cutoffs.
+
+    A reach stops migrating before its bends would tangle or meet another reach.
+    """
+    total = 0
+    for index, reach in enumerate(reaches):
+        width, depth = channel_size(np.median(reach.area), runoff)
+        others = [
+            {"xy": o.xy, "start_node": o.start, "end_node": o.end}
+            for i, o in enumerate(reaches) if i != index
+        ]
+
+        def valid(path, reach=reach, others=others):
+            candidate = {"xy": path, "start_node": reach.start, "end_node": reach.end}
+            low, high = path.min(axis=0), path.max(axis=0)
+            return not _intersects([candidate]) and not any(
+                _intersects([candidate, o]) for o in others
+                if np.all(o["xy"].min(axis=0) <= high) and np.all(o["xy"].max(axis=0) >= low)
+            )
+
+        xy, cutoffs = migrate(
+            reach.xy, float(width), float(depth), reach.stage, ground, lake, spacing,
+            retreat_widths, roughness, runoff * float(np.median(reach.area)) / 1e6, rng, valid,
+        )
+        if xy is reach.xy:
+            continue
+        along = [np.r_[0, np.cumsum(np.linalg.norm(np.diff(p, axis=0), axis=1))]
+                 for p in (reach.xy, xy)]
+        # Restore even point spacing, so channels carve cleanly and export smoothly.
+        target = np.linspace(0, along[1][-1], int(np.ceil(along[1][-1] / POINT_SPACING_M)) + 1)
+        reach.area = np.interp(target / along[1][-1], along[0] / along[0][-1], reach.area)
+        reach.xy = np.column_stack([np.interp(target, along[1], xy[:, i]) for i in (0, 1)])
+        total += cutoffs
+    return total
+
+
 @dataclass
 class Water:
     ground: np.ndarray
@@ -310,11 +353,13 @@ class Water:
     rivers: list[dict]
     lakes: list[dict]
     rejected_dam_sites: dict[str, int]
+    cutoffs: int
 
 
 def add_water(
     paths: list[list[int]], points: np.ndarray, area: np.ndarray, surface: np.ndarray,
-    spacing: float, origin: float, runoff: float, dam_height: float, rng: np.random.Generator,
+    spacing: float, origin: float, runoff: float, dam_height: float, bends: float,
+    roughness: float, rng: np.random.Generator,
 ) -> Water:
     """Put rivers, and if asked a dammed lake, on a square map of the eroded terrain."""
     size = (surface.shape[0] - 1) * spacing
@@ -322,12 +367,19 @@ def add_water(
     if not reaches:
         raise RuntimeError("No river drains enough land to show on this map")
     set_stages(reaches, surface, spacing, runoff)
-    ground, dam, rejected = surface, None, Counter()
+    ground, dam, rejected, floor = surface, None, Counter(), {}
+    lake = np.zeros(surface.shape, dtype=bool)
     if dam_height:
         dam = build_dam(reaches, surface, spacing, dam_height, rng, rejected=rejected)
     if dam:
-        ground = dam.ground
+        ground, lake = dam.ground, dam.lake
         reaches, floor = cut_at_lake(reaches, dam, spacing)
+        set_stages(reaches, ground, spacing, runoff, floor)
+    cutoffs = 0
+    if bends:
+        cutoffs = add_bends(reaches, ground, lake, spacing, runoff, bends, roughness, rng)
+        for reach in reaches:
+            reach.stage = np.array([dam.level]) if reach.start_lake >= 0 else None
         set_stages(reaches, ground, spacing, runoff, floor)
     ground, river_level = carve(reaches, ground, spacing, runoff)
     level = np.where(river_level > ground, river_level, ground)
@@ -344,8 +396,9 @@ def add_water(
         })
     rivers = []
     for index, reach in enumerate(reaches):
-        # Every other point is enough for the river meshes; keep both ends.
-        keep = np.unique(np.r_[np.arange(0, len(reach.xy), 2), len(reach.xy) - 1])
+        # Every other point is enough for wide rivers; small ones need all to stay smooth.
+        stride = 1 if channel_size(np.median(reach.area), runoff)[0] < 10 else 2
+        keep = np.unique(np.r_[np.arange(0, len(reach.xy), stride), len(reach.xy) - 1])
         width, depth = channel_size(reach.area[keep], runoff)
         rivers.append({
             "id": index, "downstream_reach": reach.downstream,
@@ -355,7 +408,7 @@ def add_water(
             "water_elevation_m": reach.stage[keep].tolist(),
             "width_m": width.tolist(), "nominal_depth_m": depth.tolist(),
         })
-    return Water(ground, level, lake_id, rivers, lakes, dict(rejected))
+    return Water(ground, level, lake_id, rivers, lakes, dict(rejected), cutoffs)
 
 
 def carve(
