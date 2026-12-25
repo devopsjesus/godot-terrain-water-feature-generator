@@ -21,11 +21,10 @@ properly coupled:
 
 ## Roadmap
 
-The first target is one case: a 4 km river valley with a lake.
+The first target is one case: a 4 km hill-country river valley with a lake.
 
-1. **Define done.** Real elevation tiles as references; measured relief,
-   slope versus drainage area, branching pattern and meander wavelength versus
-   width; fixed Godot camera views across five seeds.
+1. **Define done** (proposed, awaiting approval): see
+   [definition of done](docs/definition-of-done.md). All current maps fail it.
 2. **Test the riskiest link.** Make meanders respect valley walls by varying
    erodibility along the channel. If this fails, change the meander approach.
 3. **Build the landscape first.** Erode a domain larger than the final crop,

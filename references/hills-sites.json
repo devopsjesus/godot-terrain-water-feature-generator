@@ -1,0 +1,250 @@
+{
+  "size_m": 4000.0,
+  "crs": "EPSG:5070",
+  "sites": [
+    {
+      "id": "vermont_piedmont_1",
+      "region": "vermont_piedmont",
+      "origin_albers_m": [
+        1888876.0,
+        2551567.0
+      ],
+      "lake_nhdplusid": 10000900133211,
+      "lake_name": "Post Pond",
+      "main_river_drainage_km2": 40.1
+    },
+    {
+      "id": "vermont_piedmont_2",
+      "region": "vermont_piedmont",
+      "origin_albers_m": [
+        1880144.0,
+        2598251.0
+      ],
+      "lake_nhdplusid": 10000900108927,
+      "lake_name": "McLam Pond",
+      "main_river_drainage_km2": 15.2
+    },
+    {
+      "id": "vermont_piedmont_3",
+      "region": "vermont_piedmont",
+      "origin_albers_m": [
+        1848012.0,
+        2598479.0
+      ],
+      "lake_nhdplusid": 60000200125559,
+      "lake_name": "Sodom Pond",
+      "main_river_drainage_km2": 14.2
+    },
+    {
+      "id": "vermont_piedmont_4",
+      "region": "vermont_piedmont",
+      "origin_albers_m": [
+        1856637.0,
+        2615852.0
+      ],
+      "lake_nhdplusid": 60000200125862,
+      "lake_name": "Nichols Pond",
+      "main_river_drainage_km2": 21.6
+    },
+    {
+      "id": "pennsylvania_new_york_1",
+      "region": "pennsylvania_new_york",
+      "origin_albers_m": [
+        1624226.0,
+        2275188.0
+      ],
+      "lake_nhdplusid": 10000600185800,
+      "lake_name": "Minkler Lake",
+      "main_river_drainage_km2": 31.0
+    },
+    {
+      "id": "pennsylvania_new_york_2",
+      "region": "pennsylvania_new_york",
+      "origin_albers_m": [
+        1596436.0,
+        2295260.0
+      ],
+      "lake_nhdplusid": 10000600146110,
+      "lake_name": null,
+      "main_river_drainage_km2": 13.2
+    },
+    {
+      "id": "pennsylvania_new_york_3",
+      "region": "pennsylvania_new_york",
+      "origin_albers_m": [
+        1633988.0,
+        2245374.0
+      ],
+      "lake_nhdplusid": 10000600155632,
+      "lake_name": "Carlin Pond",
+      "main_river_drainage_km2": 24.9
+    },
+    {
+      "id": "pennsylvania_new_york_4",
+      "region": "pennsylvania_new_york",
+      "origin_albers_m": [
+        1670603.0,
+        2245778.0
+      ],
+      "lake_nhdplusid": 10000600166787,
+      "lake_name": "Sicklers Pond",
+      "main_river_drainage_km2": 27.7
+    },
+    {
+      "id": "western_maine_1",
+      "region": "western_maine",
+      "origin_albers_m": [
+        1978483.0,
+        2636567.0
+      ],
+      "lake_nhdplusid": 5000600043018,
+      "lake_name": "Songo Pond",
+      "main_river_drainage_km2": 28.2
+    },
+    {
+      "id": "western_maine_2",
+      "region": "western_maine",
+      "origin_albers_m": [
+        2033228.0,
+        2634501.0
+      ],
+      "lake_nhdplusid": 5000300019143,
+      "lake_name": "Little Sabattus Pond",
+      "main_river_drainage_km2": 25.9
+    },
+    {
+      "id": "western_maine_3",
+      "region": "western_maine",
+      "origin_albers_m": [
+        2012262.0,
+        2648970.0
+      ],
+      "lake_nhdplusid": 5000300016193,
+      "lake_name": "Bunganock Pond",
+      "main_river_drainage_km2": 18.2
+    },
+    {
+      "id": "western_maine_4",
+      "region": "western_maine",
+      "origin_albers_m": [
+        2015781.0,
+        2697628.0
+      ],
+      "lake_nhdplusid": 5000400049533,
+      "lake_name": "Lily Pond",
+      "main_river_drainage_km2": 25.9
+    },
+    {
+      "id": "okanogan_highlands_1",
+      "excluded": "Rectangular islands suggest a gravel pit (judged from the hillshade)",
+      "region": "okanogan_highlands",
+      "origin_albers_m": [
+        -1705825.0,
+        3048408.0
+      ],
+      "lake_nhdplusid": 55000500432828,
+      "lake_name": null,
+      "main_river_drainage_km2": 158.0
+    },
+    {
+      "id": "okanogan_highlands_2",
+      "region": "okanogan_highlands",
+      "origin_albers_m": [
+        -1697127.0,
+        3076259.0
+      ],
+      "lake_nhdplusid": 55000500446783,
+      "lake_name": "Lost Lake",
+      "main_river_drainage_km2": 16.3
+    },
+    {
+      "id": "okanogan_highlands_3",
+      "region": "okanogan_highlands",
+      "origin_albers_m": [
+        -1615776.0,
+        3018760.0
+      ],
+      "lake_nhdplusid": 55000500434069,
+      "lake_name": "Keogh Lake",
+      "main_river_drainage_km2": 44.0
+    },
+    {
+      "id": "okanogan_highlands_4",
+      "region": "okanogan_highlands",
+      "origin_albers_m": [
+        -1622639.0,
+        3042877.0
+      ],
+      "lake_nhdplusid": 55000500451767,
+      "lake_name": "Dry Lake",
+      "main_river_drainage_km2": 46.5
+    },
+    {
+      "id": "oregon_coast_range_1",
+      "region": "oregon_coast_range",
+      "origin_albers_m": [
+        -2180833.0,
+        2636698.0
+      ],
+      "lake_nhdplusid": 55000100987165,
+      "lake_name": "Esmond Lake",
+      "main_river_drainage_km2": 10.8
+    },
+    {
+      "id": "oregon_coast_range_2",
+      "region": "oregon_coast_range",
+      "origin_albers_m": [
+        -2165985.0,
+        2702888.0
+      ],
+      "lake_nhdplusid": 55000100982171,
+      "lake_name": "Klickitat Lake",
+      "main_river_drainage_km2": 29.0
+    },
+    {
+      "id": "oregon_coast_range_3",
+      "region": "oregon_coast_range",
+      "origin_albers_m": [
+        -2160463.0,
+        2646137.0
+      ],
+      "lake_nhdplusid": 55000900283266,
+      "lake_name": null,
+      "main_river_drainage_km2": 22.9
+    },
+    {
+      "id": "oregon_coast_range_4",
+      "region": "oregon_coast_range",
+      "origin_albers_m": [
+        -2123727.0,
+        2745551.0
+      ],
+      "lake_nhdplusid": 55000900283357,
+      "lake_name": null,
+      "main_river_drainage_km2": 12.1
+    },
+    {
+      "id": "california_coast_range_1",
+      "excluded": "Drowned-valley outline suggests a dammed reservoir (judged from the hillshade)",
+      "region": "california_coast_range",
+      "origin_albers_m": [
+        -2215481.0,
+        2254736.0
+      ],
+      "lake_nhdplusid": 50000900492633,
+      "lake_name": "Rainbow Lake",
+      "main_river_drainage_km2": 61.1
+    },
+    {
+      "id": "california_coast_range_2",
+      "region": "california_coast_range",
+      "origin_albers_m": [
+        -2302211.0,
+        2145590.0
+      ],
+      "lake_nhdplusid": 50000400355482,
+      "lake_name": null,
+      "main_river_drainage_km2": 26.7
+    }
+  ]
+}
