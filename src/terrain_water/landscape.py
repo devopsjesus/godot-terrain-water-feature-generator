@@ -6,7 +6,8 @@ eroded from low random relief and the central square is kept.
 The domain is an irregular mesh, because a square grid leaves valleys running
 along its eight flow directions. Channels follow stream-power erosion (implicit
 scheme of Braun and Willett, 2013); hillslopes follow slope-limited soil creep
-(Roering et al., 1999).
+(Roering et al., 1999). Valleys then fill with sediment up to the slope their
+rivers need to carry it, which gives them flat floors.
 """
 
 import hashlib
@@ -14,6 +15,7 @@ import json
 import tempfile
 import time
 from dataclasses import asdict, dataclass, fields
+from heapq import heappop, heappush
 from pathlib import Path
 
 import numpy as np
@@ -50,6 +52,11 @@ class Causes:
     critical_slope: float = 0.7
     # Regional tilt toward the single open edge (y = 0).
     tilt: float = 0.002
+    # Sediment load: the slope a river draining 1 km2 needs to carry it. 0 = no fill.
+    sediment_grade: float = 0.009
+    sediment_river_area_m2: float = 200_000.0
+    # How steeply valley floors rise from the river toward the hillsides.
+    valley_side_slope: float = 0.012
 
     def __post_init__(self):
         for item in fields(self):
@@ -57,7 +64,7 @@ class Causes:
             if type(value) not in (int, float) or not np.isfinite(value) or value < 0:
                 raise ValueError(f"{item.name} must be a finite nonnegative number")
         for name in ("spacing_m", "step_years", "erodibility", "critical_slope",
-                     "rock_patch_m", "inherited_patch_m"):
+                     "rock_patch_m", "inherited_patch_m", "sediment_river_area_m2"):
             if getattr(self, name) == 0:
                 raise ValueError(f"{name} must be positive")
         if self.domain_size_m < MAP_SIZE_M + 8 * self.spacing_m:
@@ -164,6 +171,59 @@ def _creep(z, edges, face_over_distance, length, cell_area, outlet, diffusivity,
                 z[node] += step * change[node] / cell_area[node]
 
 
+@njit(cache=True)
+def _fill_valleys(z, neighbors, distances, area, outlet, grade, river_area, side_slope):
+    """Raise ground to the slope rivers need to carry their load (graded-river approximation).
+
+    Spreads from the outlets. Where a river's bed is gentler than
+    `grade * (area / 1 km2) ** -0.5`, sediment builds up to that slope. The fill
+    reaches sideways across the valley until it meets higher ground, rising at
+    `side_slope` away from the river as slope debris does.
+    """
+    filled = z.copy()
+    seen = outlet.copy()
+    queue = [(0.0, 0)]
+    queue.pop()
+    for node in range(z.size):
+        if outlet[node]:
+            heappush(queue, (filled[node], node))
+    while queue:
+        level, node = heappop(queue)
+        for slot in range(neighbors.shape[1]):
+            other = neighbors[node, slot]
+            if other >= 0 and not seen[other]:
+                seen[other] = True
+                slope = side_slope
+                if area[other] >= river_area:
+                    slope = grade * (area[other] / 1e6) ** -0.5
+                filled[other] = max(z[other], level + max(slope * distances[node, slot], 1e-9))
+                heappush(queue, (filled[other], other))
+    return filled
+
+
+def _route(mesh: Mesh, z: np.ndarray, rate: np.ndarray, exponent: float) -> np.ndarray:
+    """Drainage area of the surface; a nonzero `rate` also erodes `z` in place."""
+    filled = z.copy()
+    order = flood(filled, mesh.neighbors, mesh.outlet)
+    return _erode_channels(
+        z, filled, order, mesh.neighbors, mesh.distances, mesh.cell_area, mesh.outlet,
+        rate, exponent,
+    )
+
+
+def deposit(
+    mesh: Mesh, z: np.ndarray, area: np.ndarray, causes: Causes,
+) -> tuple[np.ndarray, np.ndarray]:
+    """Return the ground after valleys fill with sediment, and its drainage area."""
+    if not causes.sediment_grade:
+        return z.copy(), area
+    ground = _fill_valleys(
+        z, mesh.neighbors, mesh.distances, area, mesh.outlet, causes.sediment_grade,
+        causes.sediment_river_area_m2, causes.valley_side_slope,
+    )
+    return ground, _route(mesh, ground.copy(), np.zeros(len(z)), causes.area_exponent)
+
+
 def _noise(rng: np.random.Generator, side: int, patch_cells: float) -> np.ndarray:
     field = gaussian_filter(rng.standard_normal((side, side)), patch_cells, mode="reflect")
     field -= field.mean()
@@ -205,12 +265,7 @@ def evolve(seed: int, causes: Causes = Causes()) -> tuple[Mesh, np.ndarray, np.n
     substeps = max(1, int(np.ceil(causes.step_years / stable)))
 
     def erode(years: float) -> np.ndarray:
-        filled = z.copy()
-        order = flood(filled, mesh.neighbors, mesh.outlet)
-        return _erode_channels(
-            z, filled, order, mesh.neighbors, mesh.distances, mesh.cell_area, mesh.outlet,
-            rock * years, causes.area_exponent,
-        )
+        return _route(mesh, z, rock * years, causes.area_exponent)
 
     for _ in range(round(causes.years / causes.step_years)):
         z[~mesh.outlet] += causes.uplift_m_per_year * causes.step_years
@@ -277,9 +332,11 @@ def generate_landscape(output: Path, *, seed: int = 101, causes: Causes = Causes
     if output.exists():
         raise FileExistsError(f"Output already exists: {output}")
     started = time.perf_counter()
-    mesh, z, area = evolve(seed, causes)
+    mesh, bedrock, area = evolve(seed, causes)
+    ground, area = deposit(mesh, bedrock, area, causes)
+    sediment = float((ground - bedrock) @ mesh.cell_area)
     spacing = MAP_SPACING_M
-    surface = crop(mesh, z, causes, spacing)
+    surface = crop(mesh, ground, causes, spacing)
     output.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(prefix=f".{output.name}-", dir=output.parent) as temp:
         staging = Path(temp) / "bundle"
@@ -290,8 +347,8 @@ def generate_landscape(output: Path, *, seed: int = 101, causes: Causes = Causes
             lake_id=np.full(surface.shape, -1, dtype=np.int32),
         )
         np.savez_compressed(
-            staging / "domain.npz", points_xy_m=mesh.points, elevation_m=z,
-            drainage_area_m2=area,
+            staging / "domain.npz", points_xy_m=mesh.points, elevation_m=ground,
+            bedrock_elevation_m=bedrock, drainage_area_m2=area,
         )
         _preview(surface, spacing, seed, staging / "preview.png")
         report = {
@@ -305,10 +362,14 @@ def generate_landscape(output: Path, *, seed: int = 101, causes: Causes = Causes
             },
             "diagnostics": {
                 "elevation_range_m": float(np.ptp(surface)),
+                "domain_sediment_m3": sediment,
+                "maximum_sediment_m": float(np.max(ground - bedrock)),
                 "seconds": time.perf_counter() - started,
             },
             "limitations": [
-                "No water: rivers, lake and sediment deposition are not modelled yet.",
+                "No water: rivers and lakes are not modelled yet.",
+                "Valley fill is a graded-river approximation, not simulated sediment transport; "
+                "its volume is not balanced against what was eroded.",
                 "Time and erosion rates are not calibrated to a real place.",
                 "Detail finer than the mesh spacing is interpolated, not modelled.",
             ],

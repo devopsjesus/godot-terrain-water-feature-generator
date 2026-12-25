@@ -59,6 +59,26 @@ def test_creep_moves_soil_without_creating_or_losing_it():
     assert z.std() < 0.8 * spread
 
 
+def test_valley_fill_only_adds_ground_and_grades_the_rivers():
+    causes = landscape.Causes(**SMALL, sediment_grade=0.03, sediment_river_area_m2=1e6)
+    mesh, bedrock, area = landscape.evolve(3, causes)
+    ground, _ = landscape.deposit(mesh, bedrock, area, causes)
+    assert np.all(ground >= bedrock) and np.any(ground > bedrock + 1)
+    inland = np.flatnonzero(~mesh.outlet)
+    others = mesh.neighbors[inland]
+    slopes = np.where(
+        others >= 0,
+        (ground[inland, None] - ground[others]) / np.maximum(mesh.distances[inland], 1),
+        -np.inf,
+    ).max(axis=1)
+    assert np.all(slopes > 0)  # no closed hollows
+    rivers = (ground[inland] > bedrock[inland] + 0.01) & (area[inland] >= 1e6)
+    graded = 0.03 * (area[inland][rivers] / 1e6) ** -0.5
+    assert np.median(slopes[rivers] / graded) == pytest.approx(1, abs=0.15)
+    unfilled, _ = landscape.deposit(mesh, bedrock, area, landscape.Causes(sediment_grade=0))
+    np.testing.assert_array_equal(unfilled, bedrock)
+
+
 def test_bundle_is_repeatable_seeded_and_protected(tmp_path):
     causes = landscape.Causes(**SMALL)
     first, again, other = (tmp_path / name for name in ("a", "b", "c"))

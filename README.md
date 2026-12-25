@@ -10,14 +10,13 @@ not scientific prediction.
 
 ## Status
 
-No map is good enough for the game yet. The land now passes all 8 terrain
-measures on five of five seeds; it has no water, and two visible gaps remain
-(no flat valley floors, because nothing deposits sediment, and more gullies than
-most real hills).
+No map is good enough for the game yet. The land, including flat sediment-filled
+valley floors, misses at most 1 of the 8 terrain measures on ten seeds. It has no
+water, and its slopes carry more gullies than most real hills.
 
 | Piece | What it does | Gap |
 | --- | --- | --- |
-| `landscape` | Erodes hill country from uplift, rock and outlets on an irregular mesh | No water or deposition yet; not exportable to Godot |
+| `landscape` | Erodes hill country from uplift, rock and outlets, then fills valleys with sediment | No water yet; not exportable to Godot |
 | `generate` | Landlab erosion and deposition, then lake filling | Starts from a prescribed valley and bowl |
 | `meander` | meanderpy bend migration, optional Landlab tributaries | Flat floodplain; terrain never constrains the river; one-way coupling |
 | `export-godot` | M Terrain heights, Waterways paths, lake mesh | Plain preview materials |
@@ -95,8 +94,11 @@ terrain-water export-godot --source .\generated\meander --output .\generated\god
 ```
 
 `landscape` takes `--config` with any of the causes in
-[landscape.py](src/terrain_water/landscape.py), such as uplift, rock variation or
-soil creep. It erodes an 8 km domain and keeps the central 4 km at 8 m spacing.
+[landscape.py](src/terrain_water/landscape.py), such as uplift, rock variation,
+soil creep or sediment load. It erodes an 8 km domain and keeps the central 4 km
+at 8 m spacing. Valley floors come from a graded-river approximation: sediment
+builds up to the slope each river needs to carry its load. It does not track
+grains or balance the volume. `"sediment_grade": 0` turns it off.
 
 `generate` bundles cannot be exported to Godot yet. `meander` bundles are
 labeled `experimental_model_not_calibrated`: timing is uncalibrated, width and
