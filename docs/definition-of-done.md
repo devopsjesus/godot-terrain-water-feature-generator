@@ -45,14 +45,17 @@ the same code for real terrain and for our maps.
 
 ## Where current maps stand
 
-| Map | Outside | Main problems |
-| --- | --- | --- |
-| Saved preview (`alluvial-procedural-lake-mouths-v3`) | 8 | 39 m relief, slopes of 1.4 degrees, 0.98 km2 lake |
-| `alluvial-reference` (catchment model) | 7 | 39 m relief, no river paths |
-| `meander-tributaries-v1` | 9 | 4 m relief, 85 degree junctions, no lake |
-| `meander-model-v2` | 10 | Flat, sinuosity 2.2, no lake |
+`landscape` maps after meanders were added (2026-12-25):
 
-All four fail.
+| Seeds | Must-haves | Maps with 2 or fewer outside | Numbers |
+| --- | --- | --- | --- |
+| 101 to 105 | All five | Four (102 has 4) | Pass |
+| 201 to 205 (unseen) | All five | Four (203 has 3) | Pass |
+
+The visual review is still open. Shoreline development is outside the real range
+on all ten maps, so lakes use up one of the two allowed misses every time.
+
+The earlier maps this target replaced all failed, with 7 to 10 measures outside.
 
 ## Fixed views
 

@@ -78,7 +78,7 @@ but unverified.
 Output directories are never overwritten.
 
 ```powershell
-# A hill-country map with rivers and a lake (about a minute)
+# A hill-country map with rivers and a lake (a minute or two)
 terrain-water landscape --seed 101 --output .\generated\landscape-101
 python .\tools\references.py score .\generated\landscape-101
 terrain-water export-godot --source .\generated\landscape-101 --output .\generated\godot-landscape-101
