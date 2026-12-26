@@ -44,6 +44,19 @@ def test_steep_streams_keep_their_line():
     assert path is straight
 
 
+def tightest_radius(path):
+    step = np.diff(path, axis=0)
+    length = np.linalg.norm(step, axis=1)
+    heading = np.unwrap(np.arctan2(step[:, 1], step[:, 0]))
+    return np.min((length[1:] + length[:-1]) / 2 / np.maximum(np.abs(np.diff(heading)), 1e-9))
+
+
+def test_growing_bends_do_not_fold_into_corners_at_fixed_ends():
+    _, path = grow(open_floor())
+    assert metrics.sinuosity([path], 500) > 1.05
+    assert tightest_radius(path) > 0.95 * bends.MINIMUM_RADIUS_WIDTHS * WIDTH
+
+
 def test_migration_stops_at_the_last_acceptable_path():
     straight, path = grow(open_floor(), valid=lambda p: np.abs(p[:, 1] - 500).max() < 8)
     assert path is not straight

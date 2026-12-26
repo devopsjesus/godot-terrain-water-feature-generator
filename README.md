@@ -10,7 +10,7 @@ not scientific prediction.
 
 ## Status
 
-The numbers now pass reliably: on 24 held-back seeds, 21 maps pass and all meet
+The numbers now pass reliably: on 24 held-back seeds, 20 maps pass and all meet
 the must-haves. Your visual review is still open. See
 [where maps stand](docs/definition-of-done.md#where-current-maps-stand).
 

@@ -13,6 +13,29 @@ from scipy.spatial import cKDTree
 
 GRAVITY = 9.81
 STEP = 0.15  # largest bank retreat per step, in point spacings
+# Natural bends rarely turn tighter than this: erosion moves past the apex and
+# widens them (Hickin and Nanson, 1975). The migration law alone does not, and
+# folds a channel into a corner where a growing bend meets a fixed end.
+MINIMUM_RADIUS_WIDTHS = 1.5
+
+
+def _ease_tight_bends(x: np.ndarray, y: np.ndarray, radius: float) -> tuple[np.ndarray, np.ndarray]:
+    """Relax points that turn tighter than `radius`, keeping both ends where they are."""
+    path = np.column_stack((x, y))
+    for _ in range(500):
+        step = np.diff(path, axis=0)
+        length = np.maximum(np.linalg.norm(step, axis=1), 1e-9)
+        turn = np.arccos(np.clip(
+            np.sum(step[1:] * step[:-1], axis=1) / (length[1:] * length[:-1]), -1, 1,
+        ))
+        tight = turn * radius > (length[1:] + length[:-1]) / 2
+        if not tight.any():
+            break
+        # Neighbours move too, so that a corner spreads out instead of shifting along.
+        tight = np.convolve(tight, np.ones(3), mode="same") > 0
+        middle = (path[:-2] + path[2:]) / 2
+        path[1:-1][tight] += 0.5 * (middle - path[1:-1])[tight]
+    return path[:, 0], path[:, 1]
 
 
 def migrate(
@@ -96,6 +119,7 @@ def migrate(
         x, y, z, *_ = resample_centerline(x, y, z, step_m)
         x, y, z = np.asarray(x), np.asarray(y), np.asarray(z)
         if step % 5 == 0 or step == steps:
+            x, y = _ease_tight_bends(x, y, MINIMUM_RADIUS_WIDTHS * width)
             path = np.column_stack((x, y))
             if not valid(path):
                 break
