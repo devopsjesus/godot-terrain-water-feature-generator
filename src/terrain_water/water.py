@@ -437,8 +437,19 @@ def carve(
     xy = np.concatenate([r.xy for r in reaches])
     stage = np.concatenate([r.stage for r in reaches])
     width, depth = channel_size(np.concatenate([r.area for r in reaches]), runoff)
+    return cut_channels(xy, stage, width, depth, ground, spacing)
+
+
+def cut_channels(
+    xy: np.ndarray, stage: np.ndarray, width: np.ndarray, depth: np.ndarray,
+    ground: np.ndarray, spacing: float, bank_reach_m: float = 15.0,
+) -> tuple[np.ndarray, np.ndarray]:
+    """Cut channels given as points; `ground` is a grid whose first node is at (0, 0).
+
+    Banks rise from each channel for `bank_reach_m` before the ground is left alone.
+    """
     tree = cKDTree(xy)
-    reach_m = float(width.max()) / 2 + 15
+    reach_m = float(width.max()) / 2 + bank_reach_m
     carved = ground.copy()
     water = np.full(ground.shape, -np.inf)
     cols = np.arange(ground.shape[1]) * spacing

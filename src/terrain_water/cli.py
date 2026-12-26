@@ -43,7 +43,28 @@ def main() -> None:
     godot.add_argument(
         "--output", type=Path, required=True, help="New Godot preview data directory",
     )
+    window = commands.add_parser(
+        "window", help="Cut a game-sized river square out of a landscape, every half metre",
+    )
+    window.add_argument("--source", type=Path, required=True, help="Landscape bundle")
+    window.add_argument("--output", type=Path, required=True, help="New window directory")
+    window.add_argument("--size", type=int, default=320, help="Metres, a multiple of 32")
+    window.add_argument(
+        "--roughness", type=float, default=1.0,
+        help="Strength of added ground texture, which is not modelled; 0 = none",
+    )
     args = parser.parse_args()
+    if args.command == "window":
+        from terrain_water.window import export_window
+
+        try:
+            report = export_window(
+                args.source, args.output, size=args.size, roughness=args.roughness,
+            )
+        except (ValueError, RuntimeError, OSError) as error:
+            parser.exit(1, f"Window export failed: {error}\n")
+        print(json.dumps({"output": str(args.output.resolve()), **report["diagnostics"]}, indent=2))
+        return
     if args.command == "landscape":
         from terrain_water.landscape import Causes, generate_landscape, load_causes
 

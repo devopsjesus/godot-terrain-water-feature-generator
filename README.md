@@ -18,6 +18,7 @@ the must-haves. Your visual review is still open. See
 | --- | --- | --- |
 | `landscape` | Erosion, valley fill, meandering rivers sized by flow and a landslide-dammed lake | Lakes longer and more branched than real ones; busier slopes than real hills |
 | `export-godot` | M Terrain heights, Waterways paths, lake mesh | Plain materials, unbaked water |
+| `window` | A river square at half-metre detail for a game | No lake yet; fine ground detail is noise |
 | `generate` | Earlier Landlab catchment model | Starts from a prescribed valley and bowl |
 | `meander` | Earlier meanderpy migration experiment | Terrain never constrains the river |
 
@@ -124,6 +125,21 @@ This builds many seeds without writing bundles, and reports how many pass, which
 measures miss most and the chance that five new maps pass as a set. Erosion is
 cached in `generated/reliability`, so changes to valley fill or water re-run much
 faster. Tune on one block of seeds and confirm on another you have not looked at.
+
+### Game window
+
+```powershell
+terrain-water window --source .\generated\landscape-101 --output .\generated\window-101
+```
+
+Cuts a 320 m square (`--size`, a multiple of 32) around a river, clear of the
+lake and dam, for a game that works in metres. It writes ground heights every
+half metre, a water mesh with flow directions and a `window.json` summary.
+Channels are cut again at half-metre detail, and the floodplain is set about 3 m
+above zero. The mesh the landscape was computed on is 16 m, so finer ground
+texture is added noise, not modelled terrain (`--roughness 0` turns it off).
+
+TermCity loads a window with `--land <folder>` on the `river-generator` branch.
 
 ### Godot preview
 
