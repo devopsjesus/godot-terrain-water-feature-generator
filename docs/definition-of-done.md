@@ -53,7 +53,8 @@ the same code for real terrain and for our maps.
 | 401 to 424 (used for tuning) \*\*\* | 24 of 24 | 22 of 24 | 94% |
 | 501 to 524 (held back) | 24 of 24 | 20 of 24 | 80% |
 
-\*\*\* Measured before bends were limited to a radius of 1.5 channel widths.
+\*\*\* Measured before bends were limited to a radius of 1.5 channel widths and
+kept clear of neighbouring channels.
 
 Trust the held-back row. It scored 21 of 24 before the bend limit, which removed
 corner-like bends at the ends of river segments and pushed one stream junction

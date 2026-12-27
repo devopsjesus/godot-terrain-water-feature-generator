@@ -29,6 +29,27 @@ def test_network_splits_at_junctions_and_keeps_separate_visits_apart():
     assert reaches[0].end != reaches[1].start and reaches[0].downstream == -1
 
 
+def test_bends_do_not_grow_into_a_neighbouring_channel():
+    x = np.arange(801) * 2.0
+    ground = np.broadcast_to(0.001 * (1400 - x), (501, 801))
+    along = np.linspace(200, 1400, 301)
+    reaches = [
+        water.Reach(
+            np.column_stack((along, np.full(301, y))), np.full(301, 4e6), start, start + 1,
+            stage=0.001 * (1400 - along),
+        )
+        for y, start in ((500.0, 0), (530.0, 2))
+    ]
+
+    water.add_bends(
+        reaches, ground, ground < -1, 2.0, RUNOFF, 10, 0.035, np.random.default_rng(3),
+    )
+
+    width = float(water.channel_size(4e6, RUNOFF)[0])
+    assert np.ptp(reaches[0].xy[:, 1]) > width  # it still bends
+    assert water.bank_gap(reaches[0].xy, width, [(reaches[1].xy, width)]) >= 0
+
+
 def test_channels_grow_with_flow():
     width, depth = water.channel_size(np.array([1e6, 16e6, 64e6]), RUNOFF)
     assert width[0] == water.MINIMUM_WIDTH_M

@@ -50,6 +50,10 @@ def main() -> None:
     window.add_argument("--output", type=Path, required=True, help="New window directory")
     window.add_argument("--size", type=int, default=320, help="Metres, a multiple of 32")
     window.add_argument(
+        "--feature", default="river", choices=("river", "junction", "lake"),
+        help="What the square is framed around",
+    )
+    window.add_argument(
         "--roughness", type=float, default=1.0,
         help="Strength of added ground texture, which is not modelled; 0 = none",
     )
@@ -60,6 +64,7 @@ def main() -> None:
         try:
             report = export_window(
                 args.source, args.output, size=args.size, roughness=args.roughness,
+                feature=args.feature,
             )
         except (ValueError, RuntimeError, OSError) as error:
             parser.exit(1, f"Window export failed: {error}\n")

@@ -17,6 +17,7 @@ from terrain_water.bends import migrate
 from terrain_water.tributaries import _intersects
 
 MINIMUM_WIDTH_M = 4.0
+MINIMUM_BANK_GAP_M = 2.0  # land kept between separate channels
 POINT_SPACING_M = 4.0
 BANK_SLOPE = 0.6
 DAM_FACE_SLOPE = 0.2
@@ -322,13 +323,30 @@ def cut_at_lake(
     return result, floor
 
 
+def bank_gap(
+    xy: np.ndarray, width: float, others: list[tuple[np.ndarray, float]],
+) -> float:
+    """The least dry ground between this channel and others, away from where they join."""
+    least = np.inf
+    for other, other_width in others:
+        reach_m = (width + other_width) / 2
+        apart = np.ones(len(xy), dtype=bool)
+        for end in (xy[0], xy[-1]):
+            if min(np.linalg.norm(end - other[0]), np.linalg.norm(end - other[-1])) < 8:
+                apart &= np.linalg.norm(xy - end, axis=1) > 3 * reach_m
+        if apart.any():
+            least = min(least, float(cKDTree(other).query(xy[apart])[0].min()) - reach_m)
+    return least
+
+
 def add_bends(
     reaches: list[Reach], ground: np.ndarray, lake: np.ndarray, spacing: float, runoff: float,
     retreat_widths: float, roughness: float, rng: np.random.Generator,
 ) -> int:
     """Let each reach meander between its fixed ends; return the number of cutoffs.
 
-    A reach stops migrating before its bends would tangle or meet another reach.
+    A reach stops migrating before its bends would tangle with itself or another
+    reach, or bring its banks within a few metres of another channel.
     """
     total = 0
     for index, reach in enumerate(reaches):
@@ -337,11 +355,20 @@ def add_bends(
             {"xy": o.xy, "start_node": o.start, "end_node": o.end}
             for i, o in enumerate(reaches) if i != index
         ]
+        channels = [
+            (o.xy, float(channel_size(np.median(o.area), runoff)[0]))
+            for i, o in enumerate(reaches) if i != index
+        ]
+        # Channels that already run close together may stay so, but not close in further.
+        allowed = min(MINIMUM_BANK_GAP_M, bank_gap(reach.xy, float(width), channels))
 
-        def valid(path, reach=reach, others=others):
+        def valid(path, reach=reach, others=others, channels=channels, width=float(width),
+                  allowed=allowed):
             candidate = {"xy": path, "start_node": reach.start, "end_node": reach.end}
             low, high = path.min(axis=0), path.max(axis=0)
-            return not _intersects([candidate]) and not any(
+            return bank_gap(path, width, channels) >= allowed and not _intersects(
+                [candidate],
+            ) and not any(
                 _intersects([candidate, o]) for o in others
                 if np.all(o["xy"].min(axis=0) <= high) and np.all(o["xy"].max(axis=0) >= low)
             )

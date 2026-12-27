@@ -58,7 +58,60 @@ def test_window_stays_clear_of_the_lake():
     lake = np.zeros((241, 241), dtype=bool)
     lake[:120] = True  # covers the wider river
 
-    origin = choose_origin(rivers, np.zeros(lake.shape), 2.0, lake, None, 96)
+    origin = choose_origin(rivers, np.zeros(lake.shape), 2.0, lake, 96)
 
     assert origin[1] >= 240
     assert origin[1] <= 380 <= origin[1] + 96
+
+
+def test_window_shows_the_lake_and_its_dam(tmp_path):
+    _bundle(tmp_path)
+    # A slide at x = 320 holds a lake around the river, over the plain at 40 m.
+    nodes = np.arange(0.0, 481.0, 2.0)
+    x, y = np.meshgrid(nodes, nodes)
+    plain = 0.004 * x
+    across = np.abs(y - 240) < 40
+    lake = across & (x > 240) & (x < 312)
+    slide = across & (x >= 312) & (x <= 328)
+    ground = np.where(slide, 6.0, np.where(lake, plain - 2.0, plain))
+    np.savez(tmp_path / "fields.npz", elevation_m=ground, lake_id=np.where(lake, 0, -1))
+    (tmp_path / "lakes.json").write_text(json.dumps([{"stage_m": 3.0, "dam_xy_m": [320, 240]}]))
+    river = json.loads((tmp_path / "rivers.json").read_text())[0]
+    along = np.arange(0.0, 249.0, 8.0)
+    river.update({
+        "points_xy_m": np.column_stack((along, np.full_like(along, 240))).tolist(),
+        "water_elevation_m": [3.0] * len(along), "width_m": [10.0] * len(along),
+        "nominal_depth_m": [0.8] * len(along), "end_lake_id": 0,
+    })
+    (tmp_path / "rivers.json").write_text(json.dumps([river]))
+
+    report = export_window(tmp_path, tmp_path / "window", size=160, roughness=0, feature="lake")
+
+    heights = np.fromfile(tmp_path / "window" / "heights.f32", "<f4").reshape(321, 321)
+    vertices = np.fromfile(tmp_path / "window" / "water_vertices.f32", "<f4").reshape(-1, 5)
+    def at(x, y):
+        column, row = np.round((np.array([x, y]) - report["origin_in_map_m"]) * 2).astype(int)
+        return heights[row, column]
+
+    assert abs(at(320, 240) - (6.0 + 2.5 - 3.0)) < 0.1  # the slide stands in the valley
+    assert report["diagnostics"]["lake_fraction"] > 0.12
+    drifting = np.linalg.norm(vertices[:, 3:], axis=1) < 0.5
+    assert drifting.any() and np.allclose(vertices[drifting, 1], 2.5, atol=1e-5)
+
+
+def test_window_frames_a_junction():
+    def river(start, end, width, downstream=-1):
+        xy = np.linspace(start, end, 601)
+        return River(xy, np.zeros(601), np.full(601, width), np.ones(601), downstream)
+
+    rivers = [
+        river((300, 300), (480, 300), 14.0),
+        river((100, 300), (300, 300), 10.0, 0),
+        river((300, 80), (300, 300), 8.0, 0),
+        river((0, 40), (480, 40), 40.0),  # more river, but no junction
+    ]
+    flat = np.zeros((241, 241))
+
+    origin = choose_origin(rivers, flat, 2.0, flat.astype(bool), 96, "junction")
+
+    assert np.all((origin < 300) & (origin + 96 > 300))
