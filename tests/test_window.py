@@ -93,10 +93,13 @@ def test_window_shows_the_lake_and_its_dam(tmp_path):
         column, row = np.round((np.array([x, y]) - report["origin_in_map_m"]) * 2).astype(int)
         return heights[row, column]
 
-    assert abs(at(320, 240) - (6.0 + 2.5 - 3.0)) < 0.1  # the slide stands in the valley
-    assert report["diagnostics"]["lake_fraction"] > 0.12
     drifting = np.linalg.norm(vertices[:, 3:], axis=1) < 0.5
-    assert drifting.any() and np.allclose(vertices[drifting, 1], 2.5, atol=1e-5)
+    assert drifting.any()
+    surface = vertices[drifting, 1]
+    assert np.ptp(surface) < 1e-5
+    assert abs(at(320, 240) - surface[0] - (6.0 - 3.0)) < 0.1  # the slide stands in the valley
+    assert np.percentile(heights[heights > surface[0]], 1) >= 2.9  # no dry ground drawn as earth
+    assert report["diagnostics"]["lake_fraction"] > 0.12
 
 
 def test_window_frames_a_junction():

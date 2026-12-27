@@ -255,7 +255,11 @@ def export_window(
     )
 
     if wet_nodes.any():
-        shift = LAKE_LEVEL_M - stage
+        # The slide dams the river far above the ground below it. The game draws low ground as
+        # bare earth, so lift the whole square until the low ground is grassed, whatever level
+        # that gives the lake.
+        dry = ground[~(reach & (ground < stage)) & (beyond > 3)]
+        shift = max(LAKE_LEVEL_M - stage, FLOODPLAIN_HEIGHT_M - float(np.percentile(dry, 10)))
     else:
         # Set by the low end of the floodplain, so that falling ground does not read as mud.
         banks = ground[(beyond > 3) & (beyond < 15)]

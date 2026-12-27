@@ -243,7 +243,15 @@ public sealed class GameWindow
         var (ground, level, beyond) = FineGround(smooth, local, roughness, random.Stream("texture"), reach, stage);
 
         double shift;
-        if (hasLake) shift = LakeLevelM - stage;
+        if (hasLake)
+        {
+            // The slide dams the river far above the ground below it. The game draws low ground as bare earth,
+            // so lift the whole square until the low ground is grassed, whatever that makes the lake's level.
+            var dry = Enumerable.Range(0, beyond.Length)
+                .Where(i => !(reach[i] && ground.Data[i] < stage) && beyond[i] > 3)
+                .Select(i => ground.Data[i]).ToArray();
+            shift = Math.Max(LakeLevelM - stage, FloodplainHeightM - Numeric.Percentile(dry, 10));
+        }
         else
         {
             // Set by the low end of the floodplain, so that falling ground does not read as mud.

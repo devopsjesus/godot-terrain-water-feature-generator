@@ -203,6 +203,43 @@ internal static class Numeric
         return found;
     }
 
+    /// <summary>Each cell's straight-line distance, in cells, to the nearest marked one.</summary>
+    public static double[] DistanceTo(bool[] marked, int rows, int cols)
+    {
+        // Lower envelope of parabolas, one dimension at a time (Felzenszwalb and Huttenlocher, 2012).
+        const double far = 1e20;
+        var squared = marked.Select(m => m ? 0 : far).ToArray();
+        void Sweep(int start, int step, int length, double[] line, int[] site, double[] edge)
+        {
+            for (var i = 0; i < length; i++) line[i] = squared[start + i * step];
+            var last = 0;
+            site[0] = 0;
+            edge[0] = double.NegativeInfinity;
+            edge[1] = double.PositiveInfinity;
+            for (var q = 1; q < length; q++)
+            {
+                double Cross(int v) => (line[q] + (double)q * q - (line[v] + (double)v * v)) / (2.0 * (q - v));
+                var at = Cross(site[last]);
+                while (at <= edge[last]) at = Cross(site[--last]);
+                site[++last] = q;
+                edge[last] = at;
+                edge[last + 1] = double.PositiveInfinity;
+            }
+            for (int q = 0, k = 0; q < length; q++)
+            {
+                while (edge[k + 1] < q) k++;
+                double gap = q - site[k];
+                squared[start + q * step] = gap * gap + line[site[k]];
+            }
+        }
+        var longest = Math.Max(rows, cols);
+        double[] line = new double[longest], edge = new double[longest + 1];
+        var site = new int[longest];
+        for (var col = 0; col < cols; col++) Sweep(col, cols, rows, line, site, edge);
+        for (var row = 0; row < rows; row++) Sweep(row * cols, 1, cols, line, site, edge);
+        return squared.Select(Math.Sqrt).ToArray();
+    }
+
     /// <summary>Cells within a number of edge steps of a marked cell.</summary>
     public static bool[] Dilate(bool[] marked, int rows, int cols, int steps)
     {

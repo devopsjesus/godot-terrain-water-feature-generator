@@ -8,10 +8,11 @@ most likely; the lake is whatever ground then lies below its spillway.
 from collections import Counter
 from collections.abc import Callable
 from dataclasses import dataclass
+from heapq import heappop, heappush
 
 import numpy as np
 from scipy.ndimage import (
-    binary_dilation,
+    distance_transform_edt,
     gaussian_filter,
     gaussian_filter1d,
     label,
@@ -31,6 +32,7 @@ DAM_HALF_CREST_M = 15.0
 DAM_REACH_M = 600.0  # widest half-valley a slide can block
 DAM_LOBES_M = ((18.0, 190.0), (8.0, 75.0))  # how far the margin wanders, and how often
 DAM_APRON_M = 14.0  # height over which debris banks up against what it rests on
+DAM_HUMMOCKS_M = ((8.0, 2.0), (20.0, 5.0))  # (size, height) of the mounds on the debris
 SPILL_NOTCH_M = 1.0
 SPILL_FLARE = 1.5  # extra width at the lip of the notch, as a multiple of the channel
 SPILL_FLARE_WIDTHS = 2.5  # channel widths over which that dies away
@@ -180,6 +182,8 @@ class Dam:
     exit: int  # index of its first point below the lake
     center: np.ndarray
     height: float
+    course: np.ndarray | None = None  # the spillway's way over the debris
+    rejoin: int = 0  # index of the reach point the course leads back to
 
 
 def _heap(ground: np.ndarray, top: np.ndarray, body: np.ndarray, spacing: float) -> np.ndarray:
@@ -188,9 +192,66 @@ def _heap(ground: np.ndarray, top: np.ndarray, body: np.ndarray, spacing: float)
     Debris piles against a slope instead of ending in a sharp edge on it, so the
     shoreline turns smoothly from the dam onto the valley side.
     """
-    near = binary_dilation(body, iterations=round(DAM_APRON_M / DAM_FACE_SLOPE / spacing))
+    reach = DAM_APRON_M / DAM_FACE_SLOPE
+    # The banking fades with distance from the slide, so that it leaves no edge of its own.
+    weight = np.clip(2 - 2 * distance_transform_edt(~body) * spacing / reach, 0, 1)
     fill = np.maximum(DAM_APRON_M - np.abs(ground - top), 0) ** 2 / (4 * DAM_APRON_M)
-    return np.where(near, np.maximum(ground, top) + fill, ground)
+    return ground + weight * (np.maximum(ground, top) + fill - ground)
+
+
+def _overflow_route(
+    surface: np.ndarray, lake: np.ndarray, target: tuple[int, int], limit: int,
+) -> np.ndarray | None:
+    """Grid cells (row, column) from the lake to `target` along the way spilled water goes.
+
+    Floods uphill from the target until the lake is reached, so the path crosses
+    the debris at its lowest saddle and then runs down between its mounds.
+    """
+    rows, cols = surface.shape
+    parent = {target: None}
+    queue = [(float(surface[target]), target)]
+    while queue:
+        level, cell = heappop(queue)
+        if lake[cell]:
+            path = []
+            while cell is not None:
+                path.append(cell)
+                cell = parent[cell]
+            return np.array(path)
+        for dy in (-1, 0, 1):
+            for dx in (-1, 0, 1):
+                other = (cell[0] + dy, cell[1] + dx)
+                if (other in parent or not (0 <= other[0] < rows and 0 <= other[1] < cols)
+                        or max(abs(other[0] - target[0]), abs(other[1] - target[1])) > limit):
+                    continue
+                parent[other] = cell
+                heappush(queue, (max(float(surface[other]), level + 1e-9), other))
+    return None
+
+
+def _spillway(
+    dam_ground: np.ndarray, ground: np.ndarray, lake: np.ndarray, spacing: float,
+    xy: np.ndarray, owner: np.ndarray, local: np.ndarray, reach: int, start: int,
+) -> tuple[np.ndarray, int] | None:
+    """The outlet's course over the debris, and the reach point where it rejoins the old river."""
+    for index in range(start, len(xy)):
+        cell = tuple(np.round(xy[index][::-1] / spacing).astype(int))
+        if owner[index] != reach:
+            return None
+        if dam_ground[cell] - ground[cell] < 0.1:
+            break
+    else:
+        return None
+    route = _overflow_route(dam_ground, lake, cell, round(DAM_REACH_M / spacing))
+    if route is None or len(route) < 3:
+        return None
+    points = route[:, ::-1] * spacing
+    # Water does not turn the sharp corners a grid path has.
+    points[1:-1] = gaussian_filter1d(points, 8 / spacing, axis=0, mode="nearest")[1:-1]
+    arc = np.r_[0, np.cumsum(np.linalg.norm(np.diff(points, axis=0), axis=1))]
+    target = np.linspace(0, arc[-1], int(np.ceil(arc[-1] / POINT_SPACING_M)) + 1)
+    course = np.column_stack([np.interp(target, arc, points[:, i]) for i in (0, 1)])
+    return course, int(local[index])
 
 
 def build_dam(
@@ -204,8 +265,11 @@ def build_dam(
     (position and slide height) found earlier is tried before searching.
     """
     rejected = Counter() if rejected is None else rejected
-    hummocks = gaussian_filter(rng.standard_normal(ground.shape), 8 / spacing)
-    hummocks = 2.0 * (hummocks - hummocks.min()) / max(np.ptp(hummocks), 1e-12)
+    # Slide debris lies in mounds: small lumps, and hummocks tens of metres across.
+    hummocks = np.zeros(ground.shape)
+    for patch_m, relief_m in DAM_HUMMOCKS_M:
+        mounds = gaussian_filter(rng.standard_normal(ground.shape), patch_m / spacing)
+        hummocks += relief_m * (mounds - mounds.min()) / max(np.ptp(mounds), 1e-12)
     attempts = [(site[1], site[0])] if site else []
     attempts += [(slide, None) for slide in (height, height * 2 / 3, height / 2)]
     for slide, at in attempts:
@@ -301,6 +365,11 @@ def _dam_river(
             dam = Dam(dammed, lake, float(level), int(owner[exit_point]),
                       int(local[exit_point]), center, float(height))
             if accept is None or accept(dam):
+                spillway = _spillway(
+                    dammed, ground, lake, spacing, xy, owner, local, dam.reach, index + offset,
+                )
+                if spillway:
+                    dam.course, dam.rejoin = spillway
                 return dam
             rejected["unsuitable_surroundings"] += 1
     return None
@@ -339,8 +408,13 @@ def cut_at_lake(
                                         -2 - index, reach.downstream, end_lake=0)))
         if index == dam.reach:
             outlet = len(pieces)
+            xy, area = reach.xy[dam.exit:], reach.area[dam.exit:]
+            if dam.course is not None:
+                xy = np.concatenate((dam.course, reach.xy[dam.rejoin + 1:]))
+                area = np.r_[np.full(len(dam.course), reach.area[dam.exit]),
+                             reach.area[dam.rejoin + 1:]]
             pieces.append((index, Reach(
-                reach.xy[dam.exit:], reach.area[dam.exit:], -1_000_000, reach.end,
+                xy, area, -1_000_000, reach.end,
                 reach.downstream, start_lake=0, stage=np.array([dam.level]),
             )))
     position = {}

@@ -1,7 +1,13 @@
 namespace TerrainWater;
 
 /// <summary>A lake held behind a landslide, and where its river spills over.</summary>
-public sealed record Dam(Grid Ground, bool[] Lake, double Level, int Reach, int Exit, Point Center, double Height);
+public sealed record Dam(Grid Ground, bool[] Lake, double Level, int Reach, int Exit, Point Center, double Height)
+{
+    /// <summary>The spillway's way over the debris, or null if it keeps to the old river.</summary>
+    public Point[]? Course { get; init; }
+    /// <summary>Index of the reach point the course leads back to.</summary>
+    public int Rejoin { get; init; }
+}
 
 /// <summary>The dam goes where the valley sides stand highest, the place a slide is most likely.</summary>
 public static class Lakes
@@ -14,6 +20,7 @@ public static class Lakes
     private const double MinimumLakeM2 = 30_000, MaximumLakeM2 = 800_000;
     private const double MinimumDammedAreaM2 = 3_000_000;
     private static readonly (double Amplitude, double Wavelength)[] Lobes = [(18, 190), (8, 75)];
+    private static readonly (double Size, double Height)[] Hummocks = [(8, 2), (20, 5)];
 
     /// <summary>
     /// Blocks a river at the most confined place that holds a lake, largest river first, trying slides of
@@ -23,9 +30,14 @@ public static class Lakes
         IRandomStream random, double margin = 500, Func<Dam, bool>? accept = null, (Point At, double Height)? site = null,
         CancellationToken cancel = default)
     {
-        var hummocks = Numeric.Gaussian(new Grid(ground.Rows, ground.Cols, random.Normal(ground.Data.Length)), 8 / spacing);
-        double low = hummocks.Data.Min(), range = Math.Max(hummocks.Data.Max() - low, 1e-12);
-        for (var i = 0; i < hummocks.Data.Length; i++) hummocks.Data[i] = 2 * (hummocks.Data[i] - low) / range;
+        // Slide debris lies in mounds: small lumps, and hummocks tens of metres across.
+        var hummocks = new Grid(ground.Rows, ground.Cols);
+        foreach (var (patch, relief) in Hummocks)
+        {
+            var mounds = Numeric.Gaussian(new Grid(ground.Rows, ground.Cols, random.Normal(ground.Data.Length)), patch / spacing);
+            double low = mounds.Data.Min(), range = Math.Max(mounds.Data.Max() - low, 1e-12);
+            for (var i = 0; i < hummocks.Data.Length; i++) hummocks.Data[i] += relief * (mounds.Data[i] - low) / range;
+        }
         var attempts = new List<(double Slide, Point? At)>();
         if (site is { } known) attempts.Add((known.Height, known.At));
         foreach (var slide in new[] { height, height * 2 / 3, height / 2 }) attempts.Add((slide, null));
@@ -114,15 +126,18 @@ public static class Lakes
                 if (body[i] && Math.Abs(across[i]) > ReachM - 3 * spacing) tooWide = true;
             if (tooWide) continue;
 
-            // Debris banks into the creases where it meets the ground, so the shore turns smoothly.
+            // Debris banks into the creases where it meets the ground, so the shore turns smoothly. The
+            // banking fades with distance from the slide, so that it leaves no edge of its own.
             var dammed = ground.Copy();
-            var near = Numeric.Dilate(body, rows, cols, (int)Math.Round(ApronM / FaceSlope / spacing));
-            for (var i = 0; i < near.Length; i++)
+            var away = Numeric.DistanceTo(body, rows, cols);
+            for (var i = 0; i < away.Length; i++)
             {
-                if (!near[i]) continue;
+                var weight = Math.Clamp(2 - 2 * away[i] * spacing / (ApronM / FaceSlope), 0, 1);
+                if (weight == 0) continue;
                 int r = top + i / cols, c = left + i % cols;
                 var fill = Math.Max(ApronM - Math.Abs(ground[r, c] - surface[i]), 0);
-                dammed[r, c] = Math.Max(ground[r, c], surface[i]) + fill * fill / (4 * ApronM);
+                var heaped = Math.Max(ground[r, c], surface[i]) + fill * fill / (4 * ApronM);
+                dammed[r, c] = ground[r, c] + weight * (heaped - ground[r, c]);
             }
 
             var level = crest - SpillNotchM;
@@ -148,7 +163,66 @@ public static class Lakes
             if (edge || area < MinimumLakeM2 || area > MaximumLakeM2 || firstWet < 2) continue;
             var (reach, local) = owner[lastWet + 1];
             var dam = new Dam(dammed, lake, level, reach, local, center, height);
-            if (accept == null || accept(dam)) return dam;
+            if (accept != null && !accept(dam)) continue;
+            return Spillway(dammed, ground, lake, spacing, xy, owner, reach, index + offset) is { } way
+                ? dam with { Course = way.Course, Rejoin = way.Rejoin }
+                : dam;
+        }
+        return null;
+    }
+
+    /// <summary>The outlet's course over the debris, and the reach point where it rejoins the old river.</summary>
+    private static (Point[] Course, int Rejoin)? Spillway(Grid dammed, Grid ground, bool[] lake, double spacing,
+        List<Point> xy, List<(int Reach, int Index)> owner, int reach, int start)
+    {
+        for (var index = start; index < xy.Count; index++)
+        {
+            var cell = (int)Math.Round(xy[index].Y / spacing) * ground.Cols + (int)Math.Round(xy[index].X / spacing);
+            if (owner[index].Reach != reach) return null;
+            if (dammed.Data[cell] - ground.Data[cell] >= .1) continue;
+            var route = OverflowRoute(dammed, lake, cell, (int)Math.Round(ReachM / spacing));
+            if (route == null || route.Count < 3) return null;
+            var x = route.Select(c => c % ground.Cols * spacing).ToArray();
+            var y = route.Select(c => c / ground.Cols * spacing).ToArray();
+            // Water does not turn the sharp corners a grid path has.
+            double[] smoothX = Numeric.Gaussian(x, 8 / spacing, reflect: false), smoothY = Numeric.Gaussian(y, 8 / spacing, reflect: false);
+            var points = x.Select((v, i) => i == 0 || i == x.Length - 1
+                ? new Point(v, y[i]) : new Point(smoothX[i], smoothY[i])).ToArray();
+            var arc = Numeric.ArcLength(points);
+            var target = Numeric.Linspace(0, arc[^1], (int)Math.Ceiling(arc[^1] / Rivers.PointSpacingM) + 1);
+            return ([.. Numeric.Resample(target, arc, points)], owner[index].Index);
+        }
+        return null;
+    }
+
+    /// <summary>
+    /// Grid cells from the lake to <paramref name="target"/> along the way spilled water goes: flooding uphill
+    /// from the target until the lake is reached crosses the debris at its lowest saddle.
+    /// </summary>
+    internal static List<int>? OverflowRoute(Grid surface, bool[] lake, int target, int limit)
+    {
+        int rows = surface.Rows, cols = surface.Cols;
+        var parent = new Dictionary<int, int> { [target] = -1 };
+        var queue = new PriorityQueue<int, (double, int)>();
+        queue.Enqueue(target, (surface.Data[target], target));
+        while (queue.TryDequeue(out var cell, out var key))
+        {
+            if (lake[cell])
+            {
+                var path = new List<int>();
+                for (; cell >= 0; cell = parent[cell]) path.Add(cell);
+                return path;
+            }
+            for (var dy = -1; dy <= 1; dy++)
+                for (var dx = -1; dx <= 1; dx++)
+                {
+                    int row = cell / cols + dy, col = cell % cols + dx;
+                    var other = row * cols + col;
+                    if (row < 0 || col < 0 || row >= rows || col >= cols || parent.ContainsKey(other) ||
+                        Math.Max(Math.Abs(row - target / cols), Math.Abs(col - target % cols)) > limit) continue;
+                    parent[other] = cell;
+                    queue.Enqueue(other, (Math.Max(surface.Data[other], key.Item1 + 1e-9), other));
+                }
         }
         return null;
     }
@@ -195,9 +269,17 @@ public static class Lakes
             if (index == dam.Reach)
             {
                 outlet = pieces.Count;
+                var xy = reach.Xy.GetRange(dam.Exit, reach.Xy.Count - dam.Exit);
+                var area = reach.Area[dam.Exit..];
+                if (dam.Course is { } course)
+                {
+                    var rest = dam.Rejoin + 1;
+                    xy = [.. course, .. reach.Xy.Skip(rest)];
+                    area = [.. Enumerable.Repeat(reach.Area[dam.Exit], course.Length), .. reach.Area[rest..]];
+                }
                 pieces.Add((index, new Reach
                 {
-                    Xy = reach.Xy.GetRange(dam.Exit, reach.Xy.Count - dam.Exit), Area = reach.Area[dam.Exit..],
+                    Xy = xy, Area = area,
                     Start = -1_000_000, End = reach.End, Downstream = reach.Downstream, StartLake = 0,
                     Stage = [dam.Level],
                 }));

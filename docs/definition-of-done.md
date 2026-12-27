@@ -54,8 +54,8 @@ the same code for real terrain and for our maps.
 | 501 to 524 (held back) | 24 of 24 | 22 of 24 | 94% |
 
 \*\*\* Measured before bends were limited to a radius of 1.5 channel widths and
-kept clear of neighbouring channels, and before the landslide dam got a lobed
-margin and debris banked against the valley sides.
+kept clear of neighbouring channels, and before the landslide dam got a lobed,
+hummocky surface, banked debris and a spillway that finds its own way over it.
 
 Trust the held-back row, though these seeds have now been re-run after each of
 those changes, so it is no longer a first look. Before the reliability changes,

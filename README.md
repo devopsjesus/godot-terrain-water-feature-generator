@@ -137,9 +137,10 @@ metres. `--feature` chooses what it frames: a `river` (the default), a
 `junction` where two channels meet, or the `lake`, favouring its dam and
 inflows. It writes ground heights every half metre, a water mesh with flow
 directions and a `window.json` summary. Channels are cut again at half-metre
-detail, and heights are set so the floodplain or lake shore is about 3 m above
-zero. The mesh the landscape was computed on is 16 m, so finer ground texture is
-added noise, not modelled terrain (`--roughness 0` turns it off).
+detail. Heights are set so the floodplain is about 3 m above zero; in a lake
+square the whole ground is lifted until the low ground is. The mesh the
+landscape was computed on is 16 m, so finer ground texture is added noise, not
+modelled terrain (`--roughness 0` turns it off).
 
 TermCity loads a window with `--land <folder>` on the `river-generator` branch.
 

@@ -76,6 +76,21 @@ def test_dam_makes_a_lake_that_the_river_enters_and_leaves():
     assert notch[0] > 2 * notch[-1]  # flared where it leaves the lake
 
 
+def test_spillway_finds_its_own_way_over_the_debris():
+    # A ridge between lake and target with one low gap, well off the straight line.
+    surface = np.full((41, 61), 5.0)
+    surface[:, 30] = 9.0
+    surface[32, 30] = 6.0
+    surface += 0.01 * np.arange(61)[::-1]
+    lake = np.zeros(surface.shape, dtype=bool)
+    lake[:, :10] = True
+
+    route = water._overflow_route(surface, lake, (10, 55), 100)
+
+    assert lake[tuple(route[0])] and tuple(route[-1]) == (10, 55)
+    assert [32, 30] in route.tolist()
+
+
 def test_slide_margin_is_lobed_rather_than_a_straight_wall():
     y, x = np.indices((801, 801)) * 2.0
     ground = 20 + 0.01 * (1600 - x) + 0.15 * np.abs(y - 800)
