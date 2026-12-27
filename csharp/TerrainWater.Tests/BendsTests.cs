@@ -105,9 +105,10 @@ public class BendsTests
         Assert.True((arriving.X * onward.X + arriving.Y * onward.Y) / (arriving.Length * onward.Length) > .6,
             "the side stream joins pointing downstream");
         // Where the two run together they carry both flows, and so are no narrower than the river below.
-        Assert.Equal(21e6, reaches[0].Area[^1]);
-        Assert.Equal(21e6, reaches[1].Area[^1]);
+        Assert.Equal(21e6, reaches[0].Area[^2]);
+        Assert.Equal(21e6, reaches[1].Area[^2]);
         Assert.Equal(1e6, reaches[1].Area[0]);
+        Assert.True(reaches[0].Area[^1] > reaches[1].Area[^1], "the larger branch can still be told apart");
         // The side stream comes from inside the corner, and must not end up across the river.
         Assert.False(Rivers.Intersects(
             [(reaches[0].Xy, 0, 9), (reaches[1].Xy, 1, 9), (reaches[2].Xy, 9, 3)]));

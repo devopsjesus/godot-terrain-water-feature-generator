@@ -157,12 +157,13 @@ public static class Bends
                 from = to;
             }
         }
-        // Streams that touch before they join already run as one river, so carry both flows from there.
+        // Streams that touch before they join already run as one river, so carry both flows from there. The very
+        // last point keeps the branch's own flow: the river below covers it, and it tells the branches apart.
         foreach (var junction in donors)
         {
             var incoming = junction.Select(i => (Reach: reaches[i], Area: (double[])reaches[i].Area.Clone())).ToArray();
             foreach (var (reach, area) in incoming)
-                for (var i = reach.Xy.Count - 1; i > 0; i--)
+                for (var i = reach.Xy.Count - 2; i > 0; i--)
                 {
                     var touching = incoming.Any(other => other.Reach != reach && other.Reach.Xy
                         .Where((p, k) => Point.Distance(p, reach.Xy[i]) < (WidthOf(area[i]) + WidthOf(other.Area[k])) / 2)
