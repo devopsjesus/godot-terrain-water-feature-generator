@@ -7,9 +7,10 @@ using System.Text;
 using System.Text.Json;
 using TerrainWater;
 
-if (args is ["map", var seed, var target])
+if (args is ["map", var seed, var target, .. var config])
 {
-    var made = Landscape.Generate(new SeededRandom(int.Parse(seed)), new Causes());
+    var settings = config is [var path] ? Load(path) : new Causes();
+    var made = Landscape.Generate(new SeededRandom(int.Parse(seed)), settings);
     Directory.CreateDirectory(target);
     File.WriteAllBytes(Path.Combine(target, "ground.f64"), MemoryMarshal.AsBytes(made.Ground.Data.AsSpan()).ToArray());
     File.WriteAllBytes(Path.Combine(target, "level.f64"), MemoryMarshal.AsBytes(made.Level.Data.AsSpan()).ToArray());
@@ -27,7 +28,9 @@ var folder = args[0];
 var failures = 0;
 var watch = Stopwatch.StartNew();
 
-var causes = JsonSerializer.Deserialize<Causes>(File.ReadAllText(Path.Combine(folder, "causes.json")),
+var causes = Load(Path.Combine(folder, "causes.json"));
+
+static Causes Load(string path) => JsonSerializer.Deserialize<Causes>(File.ReadAllText(path),
     new JsonSerializerOptions { PropertyNamingPolicy = new PythonNames() })!;
 
 void Check(string name, double difference, double allowed, string unit = "")
@@ -74,7 +77,12 @@ Check("map position", Math.Max(Math.Abs(map.Origin.X - origin[0]), Math.Abs(map.
 var mapGround = Read("map_ground");
 Check("map ground, mean", Mean(map.Ground.Data, mapGround), .01, "m");
 // Where reaches share a junction point, SciPy and this port may pick a different one of the tied points.
-Check("map ground, cells over 5 cm", mapGround.Where((v, i) => Math.Abs(map.Ground.Data[i] - v) > .05).Count(), 20, "cells");
+// Where reaches share a junction point, SciPy and this port may pick a different one of the tied points,
+// so only differences away from where reaches end count.
+var ends = map.Rivers.SelectMany(r => new[] { r.Xy[0], r.Xy[^1] }).ToArray();
+Check("map ground, away from joins", mapGround.Select((v, i) => (v, i))
+    .Count(c => Math.Abs(map.Ground.Data[c.i] - c.v) > .05 &&
+        ends.Min(e => Point.Distance(e, new(c.i % map.Ground.Cols * 2.0, c.i / map.Ground.Cols * 2.0))) > 10), 0, "cells");
 var lake = Read("map_lake");
 Check("lake cells that differ", map.Lake.Where((wet, i) => wet != (lake[i] != 0)).Count(), 20, "cells");
 

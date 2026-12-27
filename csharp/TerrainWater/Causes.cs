@@ -26,4 +26,10 @@ public sealed record Causes
     public double MeanderWidths { get; init; } = 10;
     public double ChannelRoughness { get; init; } = .035;
     public double LandslideDamHeightM { get; init; } = 15;
+
+    /// <summary>
+    /// For generating while a player waits: a mesh twice as coarse, about seven times faster to erode.
+    /// As many maps pass the realism checks; hills are a little gentler.
+    /// </summary>
+    public static Causes Quick { get; } = new() { SpacingM = 32 };
 }

@@ -155,8 +155,11 @@ var window = GameWindow.Cut(map, random, size: 320, Feature.River);
 
 `window` holds ground heights every half metre and a water mesh. TermCity's
 `river-generator` branch builds against this folder and takes
-`--generate river|junction|lake`. A map takes about 30 s to erode on this PC when
-it is running at full speed, and several times that when it is throttled.
+`--generate river|junction|lake`, using `Causes.Quick`: a 32 m mesh instead of
+16 m. On this PC at full speed a map then takes about 5 s rather than 34 s, and
+several times that when the processor is throttled. On seeds 501 to 524 as many
+maps pass (21, against 20 at 16 m), all meeting the must-haves; hills are a
+little gentler.
 
 The C# code draws its own random numbers, so a seed makes a different map than in
 Python. Given the same numbers, every stage matches:

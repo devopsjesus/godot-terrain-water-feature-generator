@@ -94,11 +94,13 @@ def run(job: tuple[int, landscape.Causes]) -> dict:
 
 
 def run_csharp(job: tuple[int, landscape.Causes]) -> dict:
-    """Score a map made by the C# port, which has its own random numbers and default causes."""
+    """Score a map made by the C# port, which draws its own random numbers."""
     seed, causes = job
     started = time.perf_counter()
     with tempfile.TemporaryDirectory() as folder:
-        subprocess.run(["dotnet", str(CSHARP), "map", str(seed), folder], check=True)
+        config = Path(folder) / "causes.json"
+        config.write_text(json.dumps(asdict(causes)), encoding="utf-8")
+        subprocess.run(["dotnet", str(CSHARP), "map", str(seed), folder, str(config)], check=True)
         side = round(landscape.MAP_SIZE_M / SPACING) + 1
         ground, level = (
             np.fromfile(Path(folder) / f"{name}.f64").reshape(side, side)
@@ -143,8 +145,6 @@ def main() -> None:
         help="Score the C# generator; build csharp/TerrainWater.Parity in Release first",
     )
     args = parser.parse_args()
-    if args.csharp and args.config:
-        parser.error("--csharp uses the default causes")
     causes = landscape.load_causes(args.config) if args.config else landscape.Causes()
     # The C# generator already uses every core.
     with ProcessPoolExecutor(max_workers=args.jobs or (1 if args.csharp else 6)) as pool:
