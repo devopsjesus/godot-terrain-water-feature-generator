@@ -5,11 +5,12 @@ using System.Diagnostics;
 using System.Runtime.InteropServices;
 using System.Text;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using TerrainWater;
 
 if (args is ["map", var seed, var target, .. var config])
 {
-    var settings = config is [var path] ? Load(path) : new Causes();
+    var settings = config is [var path] ? Causes.FromJson(File.ReadAllText(path), new Causes()) : new Causes();
     var made = Landscape.Generate(new SeededRandom(int.Parse(seed)), settings);
     Directory.CreateDirectory(target);
     File.WriteAllBytes(Path.Combine(target, "ground.f64"), MemoryMarshal.AsBytes(made.Ground.Data.AsSpan()).ToArray());
@@ -28,10 +29,10 @@ var folder = args[0];
 var failures = 0;
 var watch = Stopwatch.StartNew();
 
-var causes = Load(Path.Combine(folder, "causes.json"));
-
-static Causes Load(string path) => JsonSerializer.Deserialize<Causes>(File.ReadAllText(path),
-    new JsonSerializerOptions { PropertyNamingPolicy = new PythonNames() })!;
+// The inputs name the seed alongside the causes.
+var given = JsonNode.Parse(File.ReadAllText(Path.Combine(folder, "causes.json")))!.AsObject();
+given.Remove("seed");
+var causes = Causes.FromJson(given.ToJsonString(), new Causes());
 
 void Check(string name, double difference, double allowed, string unit = "")
 {
@@ -167,15 +168,4 @@ internal sealed class Replay(Func<string, double[]> read, string folder) : IRand
 
         public double[] Uniform(int count, double low, double high) => Normal(count);
     }
-}
-
-/// <summary>Maps <c>DomainSizeM</c> to <c>domain_size_m</c>.</summary>
-internal sealed class PythonNames : JsonNamingPolicy
-{
-    public override string ConvertName(string name) => name switch
-    {
-        nameof(Causes.FloodRunoffM3PerSPerKm2) => "flood_runoff_m3_per_s_per_km2",
-        nameof(Causes.DiffusivityM2PerYear) => "diffusivity_m2_per_year",
-        _ => SnakeCaseLower.ConvertName(name),
-    };
 }

@@ -174,6 +174,35 @@ python .\tools\reliability.py --csharp --seeds 501-524
 
 Run the parity check after changing the model in either language.
 
+### Tuning the game's maps
+
+TermCity reads causes from a JSON file, named as in `landscape.py`, so a change
+needs no rebuild. Copy [the example](examples/game-causes.json), edit it, and
+start the game with the same seed each time to compare:
+
+```powershell
+godot --path ..\termCity-rivers\godot res://Game/Game.tscn -- --seed 7 --causes C:\path\to\my-causes.json --reveal --peaceful
+python .\tools\reliability.py --csharp --config .\generated\my-causes.json --seeds 501-524
+```
+
+The second command checks whether maps made with those settings still look like
+real hill country (build `csharp/TerrainWater.Parity` in Release first). Add
+`--generate junction` or `--generate lake` to frame something other than a river.
+
+| Setting | Raising it |
+| --- | --- |
+| `flood_runoff_m3_per_s_per_km2` | Wider, deeper rivers, which bend less tightly |
+| `stream_area_m2` | Fewer streams |
+| `meander_widths` | Bendier rivers; 0 leaves them nearly straight |
+| `landslide_dam_height_m` | Moves the lake, so its size can go either way; 0 = no lake |
+| `uplift_m_per_year` | Higher hills |
+| `erodibility` | Lower, flatter hills |
+| `sediment_grade` | More flat valley floor; 0 = none |
+
+The map is cut around the lake, so the dam height also changes which part of the
+world you see. `uplift_m_per_year` and `erodibility` make different terrain
+altogether; the others keep the same hills underneath.
+
 ### Godot preview
 
 ```powershell
