@@ -1,4 +1,4 @@
-"""Choose real reference terrain, measure it, and score generated maps against it.
+"""Choose real reference terrain and measure it, the yardstick for generated maps.
 
 Data: USGS 3DEP elevation and NHDPlus HR hydrography (public domain).
 Downloads are cached under generated/references.
@@ -8,6 +8,7 @@ import argparse
 import hashlib
 import io
 import json
+import sys
 import time
 import urllib.parse
 import urllib.request
@@ -16,9 +17,11 @@ from pathlib import Path
 import numpy as np
 from PIL import Image, ImageDraw
 
-from terrain_water import metrics
-
 ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+
+from tools import metrics  # noqa: E402
+
 SITES = ROOT / "references" / "hills-sites.json"
 RANGES = ROOT / "references" / "hills-measured.json"
 # Meander wavelength is about 11 channel widths in published river surveys
@@ -26,10 +29,6 @@ RANGES = ROOT / "references" / "hills-measured.json"
 WAVELENGTH_WIDTHS = [7.0, 15.0]
 # Only an excess of closed hollows is a defect, and no miss is tolerated there.
 UPPER_LIMIT_ONLY = "undrained_share"
-TERRAIN_MEASURES = (
-    "relief_m", "median_slope_deg", "steep_slope_deg", "undrained_share", "valley_depth_m",
-    "profile_concavity", "junction_angle_deg", "channel_direction_spread",
-)
 CACHE = ROOT / "generated" / "references"
 ELEVATION = (
     "https://elevation.nationalmap.gov/arcgis/rest/services/3DEPElevation/ImageServer/exportImage"
@@ -314,32 +313,8 @@ def measure_map(
     return result
 
 
-def _rivers(source: Path) -> list[dict] | None:
-    path = source / "rivers.json"
-    return json.loads(path.read_text(encoding="utf-8")) if path.exists() else None
-
-
-def measure_bundle(source: Path) -> dict:
-    """Measure a generate, meander, landscape or earlier river bundle."""
-    manifest = json.loads((source / "manifest.json").read_text(encoding="utf-8"))
-    with np.load(source / "fields.npz", allow_pickle=False) as data:
-        if "water_elevation_m" in data.files:
-            surface, depth = data["water_elevation_m"], data["water_depth_m"]
-        else:
-            surface, depth = data["lake_water_elevation_m"], data["lake_depth_m"]
-        return measure_map(
-            data["elevation_m"], surface, depth, data["lake_id"],
-            manifest["coordinates"]["spacing_m"], _rivers(source),
-        )
-
-
-def hard_checks(source: Path) -> dict:
-    """Requirements with no tolerance: downhill water and a lake that a river crosses."""
-    reaches = _rivers(source)
-    return check_water(reaches) if reaches is not None else {"river_paths_exported": False}
-
-
 def check_water(reaches: list[dict]) -> dict:
+    """Requirements with no tolerance: downhill water and a lake that a river crosses."""
     by_id = {r["id"]: r for r in reaches}
     downhill = all(np.all(np.diff(r["water_elevation_m"]) <= 1e-6) for r in reaches) and all(
         by_id[r["downstream_reach"]]["water_elevation_m"][0] <= r["water_elevation_m"][-1] + 1e-6
@@ -407,31 +382,6 @@ def verdict(values: dict, hard: dict, ranges: dict) -> tuple[list[str], bool]:
     return failed, passed
 
 
-def score(sources: list[Path], terrain_only: bool = False) -> None:
-    ranges = json.loads(RANGES.read_text(encoding="utf-8"))
-    references = list(ranges["sites"].values())
-    if terrain_only:
-        references = [{name: site[name] for name in TERRAIN_MEASURES} for site in references]
-    for source in sources:
-        values = measure_bundle(source)
-        if terrain_only:
-            failed = judge(values, references)
-            values = {name: values[name] for name in TERRAIN_MEASURES}
-            print(f"\n{source.name}: {len(failed)} of {len(values)} terrain measures outside")
-            for name, value in values.items():
-                shown = "n/a" if value is None else f"{value:.3f}"
-                print(f"  {name:26} {shown:>9} {'outside' if name in failed else ''}")
-            continue
-        hard = hard_checks(source)
-        failed, passed = verdict(values, hard, ranges)
-        print(f"\n{source.name}: {'PASS' if passed else 'FAIL'}, {len(failed)} outside")
-        for name, value in values.items():
-            shown = "n/a" if value is None else f"{value:.3f}"
-            print(f"  {name:26} {shown:>9} {'outside' if name in failed else ''}")
-        for name, ok in hard.items():
-            print(f"  {name:34} {'yes' if ok else 'NO'}")
-
-
 def _sheet(sites: list[dict], output: Path) -> None:
     from matplotlib.backends.backend_agg import FigureCanvasAgg
     from matplotlib.colors import LightSource
@@ -461,18 +411,10 @@ def main() -> None:
     commands = parser.add_subparsers(dest="command", required=True)
     commands.add_parser("select", help="Choose new sites by rule (changes the reference set)")
     commands.add_parser("measure", help="Measure the committed sites")
-    score_command = commands.add_parser("score", help="Judge generated bundles")
-    score_command.add_argument("sources", type=Path, nargs="+")
-    score_command.add_argument(
-        "--terrain-only", action="store_true", help="Judge the land alone, before water",
-    )
-    args = parser.parse_args()
-    if args.command == "select":
+    if parser.parse_args().command == "select":
         select()
-    elif args.command == "measure":
-        measure()
     else:
-        score(args.sources, args.terrain_only)
+        measure()
 
 
 if __name__ == "__main__":

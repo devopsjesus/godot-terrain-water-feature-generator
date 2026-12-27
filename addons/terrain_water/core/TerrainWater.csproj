@@ -11,4 +11,8 @@
     <EnableSourceControlManagerQueries>false</EnableSourceControlManagerQueries>
   </PropertyGroup>
 
+  <ItemGroup>
+    <InternalsVisibleTo Include="TerrainWater.Tests" />
+  </ItemGroup>
+
 </Project>

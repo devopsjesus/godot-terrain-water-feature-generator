@@ -7,7 +7,7 @@ using System.Text.Json.Serialization;
 
 namespace TerrainWater;
 
-/// <summary>What shapes the land. The defaults and their sources are those of <c>landscape.py</c>.</summary>
+/// <summary>What shapes the land. Lengths are metres and times years.</summary>
 public sealed record Causes
 {
     public double DomainSizeM { get; init; } = 8000;
@@ -17,21 +17,32 @@ public sealed record Causes
     public double UpliftMPerYear { get; init; } = 2e-4;
     public double Erodibility { get; init; } = 2e-5;
     public double AreaExponent { get; init; } = .5;
+    // Rock strength varies as lognormal noise: spread of ln(K) and patch size, with a second, four-times-finer
+    // set of patches at RockFineWeight.
     public double RockVariation { get; init; } = .8;
     public double RockPatchM { get; init; } = 450;
     public double RockFineWeight { get; init; } = .5;
+    // Unevenness inherited from earlier geology; erosion reorganizes it.
     public double InheritedReliefM { get; init; } = 60;
     public double InheritedPatchM { get; init; } = 800;
     public double DiffusivityM2PerYear { get; init; } = .045;
     public double CriticalSlope { get; init; } = .7;
+    /// <summary>Regional tilt toward the single open edge (y = 0).</summary>
     public double Tilt { get; init; } = .002;
+    /// <summary>Sediment load: the slope a river draining 1 km2 needs to carry it. 0 = no valley fill.</summary>
     public double SedimentGrade { get; init; } = .009;
     public double SedimentRiverAreaM2 { get; init; } = 200_000;
+    /// <summary>How steeply valley floors rise from the river toward the hillsides.</summary>
     public double ValleySideSlope { get; init; } = .012;
+    /// <summary>Climate: flood flow per km2 of catchment, which sets river width and depth.</summary>
     public double FloodRunoffM3PerSPerKm2 { get; init; } = .5;
+    /// <summary>The smallest catchment with a visible river.</summary>
     public double StreamAreaM2 { get; init; } = 1_000_000;
+    /// <summary>How far a freely eroding bend has moved, in channel widths. 0 = no meanders.</summary>
     public double MeanderWidths { get; init; } = 10;
+    /// <summary>Manning's n of the channel bed; 0.035 suits a clean natural stream (Chow, 1959).</summary>
     public double ChannelRoughness { get; init; } = .035;
+    /// <summary>The tallest landslide that may block a river to make the lake. 0 = no slide.</summary>
     public double LandslideDamHeightM { get; init; } = 15;
 
     /// <summary>
@@ -42,13 +53,13 @@ public sealed record Causes
 
     private static readonly JsonSerializerOptions Json = new()
     {
-        PropertyNamingPolicy = new LandscapeNames(),
+        PropertyNamingPolicy = new SnakeCaseNames(),
         UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow,
     };
 
     /// <summary>
-    /// Settings from a JSON object, named as in <c>landscape.py</c>. Anything left out keeps the value it has
-    /// in <paramref name="baseline"/>.
+    /// Settings from a JSON object, with names in snake_case such as <c>meander_widths</c>. Anything left out
+    /// keeps the value it has in <paramref name="baseline"/>.
     /// </summary>
     public static Causes FromJson(string json, Causes baseline)
     {
@@ -64,7 +75,7 @@ public sealed record Causes
         return causes;
     }
 
-    /// <summary>The same limits as <c>landscape.py</c>, so that a mistyped setting fails at once.</summary>
+    /// <summary>Limits that make a mistyped setting fail at once.</summary>
     private void Validate()
     {
         var values = JsonSerializer.SerializeToNode(this, Json)!.AsObject();
@@ -79,7 +90,7 @@ public sealed record Causes
             throw new ArgumentException("domain_size_m must exceed the map by 8 mesh spacings.");
     }
 
-    private sealed class LandscapeNames : JsonNamingPolicy
+    private sealed class SnakeCaseNames : JsonNamingPolicy
     {
         public override string ConvertName(string name) => name switch
         {

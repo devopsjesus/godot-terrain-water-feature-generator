@@ -7,7 +7,7 @@ set to the water surface.
 import numpy as np
 from scipy.ndimage import gaussian_filter1d, label, uniform_filter
 
-from terrain_water.flood import fill_depressions
+from tools.flood import fill_depressions
 
 SPACING_M = 8.0
 CHANNEL_AREA_M2 = 50_000.0

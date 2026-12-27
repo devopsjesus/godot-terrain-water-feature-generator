@@ -1,43 +1,17 @@
-[build-system]
-requires = ["hatchling>=1.27,<2"]
-build-backend = "hatchling.build"
-
 [project]
-name = "terrain-water-features"
+name = "terrain-water-scoring"
 version = "0.1.0"
-description = "Offline, simulation-driven terrain and water-feature generation."
-readme = "README.md"
+description = "Scores maps from the Terrain Water generator against real places."
 requires-python = ">=3.12,<3.13"
 license = "MIT"
-dependencies = [
-    "landlab==2.12.0",
-    "numpy>=2.0,<3",
-    "scipy>=1.13,<2",
-    "matplotlib>=3.8,<4",
-    "meanderpy==0.2.0",
-    # meanderpy imports h5py without declaring it, and uses an API removed in scikit-image 0.27.
-    "h5py>=3.11,<4",
-    "scikit-image>=0.25,<0.27",
-    "Pillow>=10",
-    "numba",
-]
-
-[project.scripts]
-terrain-water = "terrain_water.cli:main"
-
-[dependency-groups]
-dev = ["pytest>=8,<10", "ruff>=0.11,<1"]
-
-[tool.hatch.build.targets.wheel]
-packages = ["src/terrain_water"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+pythonpath = ["."]
 
 [tool.ruff]
 target-version = "py312"
 line-length = 100
-extend-exclude = ["parked"]
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "UP", "B"]

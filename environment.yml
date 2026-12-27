@@ -1,32 +1,14 @@
-name: terrain-water
+name: terrain-water-scoring
 channels:
   - conda-forge
   - nodefaults
 dependencies:
   - python=3.12
-  - pip
-  - setuptools
-  - wheel
-  - cython
-  - pybind11
-  - cmake
-  - ninja
   - numpy>=2,<3
-  - numba
-  - h5py>=3.11,<4
-  - scikit-image>=0.25,<0.27
-  - pillow>=10
-  - tqdm
-  - bmipy
-  - matplotlib-base
-  - netcdf4
-  - pyyaml
-  - pyshp!=2.3.0
-  - rich-click
   - scipy
-  - statsmodels
-  - pandas
-  - xarray
+  - numba
+  - scikit-image
+  - pillow>=10
+  - matplotlib-base
   - pytest
   - ruff
-  - hatchling

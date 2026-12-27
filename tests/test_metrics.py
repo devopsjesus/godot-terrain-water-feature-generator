@@ -1,7 +1,7 @@
 import numpy as np
 import pytest
 
-from terrain_water import metrics
+from tools import metrics
 
 
 def test_shoreline_development_is_near_one_for_a_circle_and_grows_with_elongation():

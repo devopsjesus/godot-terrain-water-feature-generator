@@ -1,8 +1,6 @@
-import json
-
 import pytest
 
-from tools.references import _main_stem, allowed_misses, hard_checks, judge
+from tools.references import _main_stem, allowed_misses, check_water, judge
 from tools.reliability import summarize
 
 
@@ -46,19 +44,16 @@ def test_main_river_is_the_one_through_the_lake():
     assert [s["xy"][0, 0] for s in stems] == [1.0, 2.0]  # split where it crosses the lake
 
 
-def test_hard_checks_need_downhill_water_and_a_river_through_the_lake(tmp_path):
+def test_water_checks_need_downhill_flow_and_a_river_through_the_lake():
     def reach(identity, downstream, levels, start=-1, end=-1):
         return {
             "id": identity, "downstream_reach": downstream, "water_elevation_m": levels,
             "start_lake_id": start, "end_lake_id": end,
         }
 
-    path = tmp_path / "rivers.json"
-    path.write_text(json.dumps([reach(0, -1, [9, 8], end=0), reach(1, -1, [8, 7], start=0)]))
-    assert all(hard_checks(tmp_path).values())
-    path.write_text(json.dumps([reach(0, 1, [9, 8], end=0), reach(1, -1, [8.5, 7])]))
-    assert hard_checks(tmp_path) == {
+    good = [reach(0, -1, [9, 8], end=0), reach(1, -1, [8, 7], start=0)]
+    assert all(check_water(good).values())
+    broken = [reach(0, 1, [9, 8], end=0), reach(1, -1, [8.5, 7])]
+    assert check_water(broken) == {
         "water_flows_downhill": False, "river_enters_and_leaves_lake": False,
     }
-    path.unlink()
-    assert hard_checks(tmp_path) == {"river_paths_exported": False}

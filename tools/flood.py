@@ -1,4 +1,4 @@
-"""Depression filling shared by the landscape model and the measurements."""
+"""Fill hollows so that measurements can route water across a grid."""
 
 from functools import lru_cache
 from heapq import heappop, heappush
