@@ -15,13 +15,14 @@ from scipy.ndimage import binary_dilation, map_coordinates
 from scipy.spatial import cKDTree
 
 from terrain_water.godot_export import _lake_mesh
-from terrain_water.water import cut_channels
+from terrain_water.water import SPILL_FLARE, SPILL_FLARE_WIDTHS, cut_channels
 
 SPACING_M = 0.5
 RIVER_STEP_M = 0.5
 FLOODPLAIN_HEIGHT_M = 3.0  # where the game expects grass rather than bare earth
 LAKE_LEVEL_M = 2.5  # leaves the shore at about the floodplain height
 LAKE_DRIFT = 0.15  # lets the surface shimmer without looking like a current
+MOUTH_M = 14.0  # how far an inflow's channel carries on into the lake
 BANK_REACH_M = 40.0
 LEVEE_M = 2.0
 FEATURES = ("river", "junction", "lake")
@@ -51,6 +52,22 @@ def _densify(reach: dict) -> River:
         reach.get("downstream_reach", -1), reach.get("end_lake_id", -1) >= 0,
         reach.get("start_lake_id", -1) >= 0,
     )
+
+
+def _open_mouth(river: River) -> River:
+    """Carry an inflow on into the lake, widening, so that no stub or sill is left between them."""
+    back = min(len(river.xy), round(5 / RIVER_STEP_M) + 1)
+    heading = river.xy[-1] - river.xy[-back]
+    heading /= max(np.linalg.norm(heading), 1e-9)
+    beyond = np.arange(1, round(MOUTH_M / RIVER_STEP_M) + 1) * RIVER_STEP_M
+    arc = np.r_[0, np.cumsum(np.linalg.norm(np.diff(river.xy, axis=0), axis=1))]
+    short_of_mouth = np.r_[arc[-1] - arc, np.zeros(len(beyond))]
+    stage, width, depth = (
+        np.r_[a, np.full(len(beyond), a[-1])] for a in (river.stage, river.width, river.depth)
+    )
+    flare = 1 + SPILL_FLARE * np.exp(-short_of_mouth / (SPILL_FLARE_WIDTHS * river.width[-1]))
+    xy = np.concatenate((river.xy, river.xy[-1] + beyond[:, None] * heading))
+    return replace(river, xy=xy, stage=stage, width=width * flare, depth=depth)
 
 
 def _junctions(rivers: list[River]) -> list[tuple[np.ndarray, float]]:
@@ -243,6 +260,8 @@ def export_window(
 
     local = []
     for river in rivers:
+        if river.into_lake:
+            river = _open_mouth(river)
         xy = river.xy - origin
         keep = np.all((xy > -BANK_REACH_M) & (xy < size + BANK_REACH_M), axis=1)
         if keep.sum() > 1:

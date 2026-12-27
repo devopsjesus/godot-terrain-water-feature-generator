@@ -102,6 +102,35 @@ def test_window_shows_the_lake_and_its_dam(tmp_path):
     assert report["diagnostics"]["lake_fraction"] > 0.12
 
 
+def test_inflow_runs_into_the_lake_without_a_sill(tmp_path):
+    _bundle(tmp_path)
+    nodes = np.arange(0.0, 481.0, 2.0)
+    x, y = np.meshgrid(nodes, nodes)
+    across = np.abs(y - 240) < 40
+    lake = across & (x > 240) & (x < 312)
+    # Ground just under the lake's surface, right where the river stops.
+    sill = across & (x >= 248) & (x <= 256)
+    np.savez(tmp_path / "fields.npz", elevation_m=np.where(sill, 2.98, 0.004 * x),
+             lake_id=np.where(lake, 0, -1))
+    (tmp_path / "lakes.json").write_text(json.dumps([{"stage_m": 3.0, "dam_xy_m": [320, 240]}]))
+    river = json.loads((tmp_path / "rivers.json").read_text())[0]
+    along = np.arange(0.0, 249.0, 8.0)
+    river.update({
+        "points_xy_m": np.column_stack((along, np.full_like(along, 240))).tolist(),
+        "water_elevation_m": [3.0] * len(along), "width_m": [6.0] * len(along),
+        "nominal_depth_m": [0.5] * len(along), "end_lake_id": 0,
+    })
+    (tmp_path / "rivers.json").write_text(json.dumps([river]))
+
+    report = export_window(tmp_path, tmp_path / "window", size=160, roughness=0, feature="lake")
+
+    heights = np.fromfile(tmp_path / "window" / "heights.f32", "<f4").reshape(321, 321)
+    vertices = np.fromfile(tmp_path / "window" / "water_vertices.f32", "<f4").reshape(-1, 5)
+    surface = np.median(vertices[:, 1])
+    start, row = np.round((np.array([240, 240]) - report["origin_in_map_m"]) * 2).astype(int)
+    assert np.all(surface - heights[row, start:start + 2 * 20] > 0.3)
+
+
 def test_window_frames_a_junction():
     def river(start, end, width, downstream=-1):
         xy = np.linspace(start, end, 601)

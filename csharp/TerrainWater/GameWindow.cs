@@ -13,6 +13,7 @@ public sealed class GameWindow
     private const double FloodplainHeightM = 3; // where the game expects grass rather than bare earth
     private const double LakeLevelM = 2.5;
     private const double LakeDrift = .15;
+    private const double MouthM = 14; // how far an inflow's channel carries on into the lake
     private const double BankReachM = 40;
     private const double LeveeM = 2;
     private const int MostTries = 8;
@@ -46,6 +47,29 @@ public sealed class GameWindow
         return new Channel(Enumerable.Range(0, target.Length).Select(i => new Point(x[i], y[i])).ToArray(),
             Along(river.Stage), Along(river.Width), Along(river.Depth), river.Downstream,
             river.EndLake >= 0, river.StartLake >= 0);
+    }
+
+    /// <summary>Carries an inflow on into the lake, widening, so that no stub or sill is left between them.</summary>
+    private static Channel OpenMouth(Channel river)
+    {
+        var back = Math.Min(river.Xy.Length, (int)Math.Round(5 / RiverStepM) + 1);
+        var heading = river.Xy[^1] - river.Xy[^back];
+        heading *= 1 / Math.Max(heading.Length, 1e-9);
+        var more = (int)Math.Round(MouthM / RiverStepM);
+        var arc = Numeric.ArcLength(river.Xy);
+        var last = river.Width[^1];
+        double[] Held(double[] values) => [.. values, .. Enumerable.Repeat(values[^1], more)];
+        var width = Held(river.Width);
+        for (var i = 0; i < width.Length; i++)
+        {
+            var shortOfMouth = i < river.Xy.Length ? arc[^1] - arc[i] : 0;
+            width[i] *= 1 + Rivers.SpillFlare * Math.Exp(-shortOfMouth / (Rivers.SpillFlareWidths * last));
+        }
+        return river with
+        {
+            Xy = [.. river.Xy, .. Enumerable.Range(1, more).Select(i => river.Xy[^1] + heading * (i * RiverStepM))],
+            Stage = Held(river.Stage), Width = width, Depth = Held(river.Depth),
+        };
     }
 
     /// <summary>Where channels meet, with the width of the smaller one.</summary>
@@ -224,8 +248,9 @@ public sealed class GameWindow
         var stage = hasLake ? map.LakeStage : double.NegativeInfinity;
 
         var local = new List<Channel>();
-        foreach (var channel in channels)
+        foreach (var course in channels)
         {
+            var channel = course.IntoLake ? OpenMouth(course) : course;
             var keep = Enumerable.Range(0, channel.Xy.Length).Where(i =>
             {
                 var p = channel.Xy[i] - origin;
