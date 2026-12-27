@@ -39,9 +39,12 @@ public sealed record Causes
     /// <summary>The smallest catchment with a visible river.</summary>
     public double StreamAreaM2 { get; init; } = 1_000_000;
     /// <summary>How far a freely eroding bend has moved, in channel widths. 0 = no meanders.</summary>
-    public double MeanderWidths { get; init; } = 10;
-    /// <summary>Manning's n of the channel bed; 0.035 suits a clean natural stream (Chow, 1959).</summary>
-    public double ChannelRoughness { get; init; } = .035;
+    public double MeanderWidths { get; init; } = 5;
+    /// <summary>
+    /// Manning's n of the channel bed; 0.04 suits a winding natural stream with some pools (Chow, 1959).
+    /// Higher values give tighter, closer-spaced bends.
+    /// </summary>
+    public double ChannelRoughness { get; init; } = .04;
     /// <summary>The tallest landslide that may block a river to make the lake. 0 = no slide.</summary>
     public double LandslideDamHeightM { get; init; } = 15;
 

@@ -45,15 +45,16 @@ the same code for real terrain and for our maps.
 
 ## Where current maps stand
 
-Maps from the C# generator at the settings a game uses (2026-12-26):
+Maps from the C# generator at the settings a game uses (2026-12-27):
 
 | Seeds | Meet must-haves | Pass | Chance a set of five passes |
 | --- | --- | --- | --- |
-| 101 to 105 (the test) | 5 of 5 | 4 of 5 | The set passes |
-| 501 to 524 (held back) | 24 of 24 | 21 of 24 | 88% |
+| 101 to 105 (the test) | 5 of 5 | 5 of 5 | The set passes |
+| 501 to 524 (held back) | 24 of 24 | 22 of 24 | 94% |
 
 Trust the held-back row, though these seeds have been re-run after many changes
-to the model, so it is no longer a first look.
+to the model and were used to choose the bend settings, so it is no longer a
+first look.
 
 **Read this with the following in mind.** Each map is cut from the eroded world
 by the rule used for the real sites (around a lake, 50 to 300 m of relief), so

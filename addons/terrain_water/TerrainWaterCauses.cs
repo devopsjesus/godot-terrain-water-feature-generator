@@ -14,7 +14,7 @@ public partial class TerrainWaterCauses : Resource
     /// <summary>The catchment, m2, a stream needs to show. Higher means fewer streams.</summary>
     [Export(PropertyHint.Range, "100000,4000000,50000,or_greater")] public float StreamArea { get; set; } = 1_000_000;
     /// <summary>How far bends travel, in channel widths. 0 leaves rivers nearly straight.</summary>
-    [Export(PropertyHint.Range, "0,30,1,or_greater")] public float MeanderWidths { get; set; } = 10;
+    [Export(PropertyHint.Range, "0,30,1,or_greater")] public float MeanderWidths { get; set; } = 5;
     /// <summary>The tallest landslide that may dam a river to make the lake. 0 means no lake.</summary>
     [Export(PropertyHint.Range, "0,30,1,or_greater")] public float DamHeight { get; set; } = 15;
     /// <summary>Metres a year. Higher means higher hills.</summary>

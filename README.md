@@ -11,7 +11,7 @@ into a game, or call its model from C#.
 
 ## Status
 
-On 24 held-back seeds, 21 maps pass and all meet the must-haves. Your visual
+On 24 held-back seeds, 22 maps pass and all meet the must-haves. Your visual
 review is still open. See
 [where maps stand](docs/definition-of-done.md#where-current-maps-stand).
 
@@ -88,6 +88,7 @@ its default, and unknown names are rejected.
 | `flood_runoff_m3_per_s_per_km2` | Wider, deeper rivers, which bend less tightly |
 | `stream_area_m2` | Fewer streams |
 | `meander_widths` | Bendier rivers; 0 leaves them nearly straight |
+| `channel_roughness` | Tighter, closer-spaced bends |
 | `landslide_dam_height_m` | Moves the lake, so its size can go either way; 0 = no lake |
 | `uplift_m_per_year` | Higher hills |
 | `erodibility` | Lower, flatter hills |
