@@ -19,6 +19,7 @@ the must-haves. Your visual review is still open. See
 | `landscape` | Erosion, valley fill, meandering rivers sized by flow and a landslide-dammed lake | Lakes longer and more branched than real ones; busier slopes than real hills |
 | `export-godot` | M Terrain heights, Waterways paths, lake mesh | Plain materials, unbaked water |
 | `window` | A river, junction or lake square at half-metre detail for a game | Fine ground detail is noise |
+| [`addons/terrain_water`](addons/terrain_water/README.md) | Godot plugin: the model in C# and a node that generates a map | Plain preview; one square, no streaming |
 | `generate` | Earlier Landlab catchment model | Starts from a prescribed valley and bowl |
 | `meander` | Earlier meanderpy migration experiment | Terrain never constrains the river |
 
@@ -146,7 +147,9 @@ TermCity loads a window with `--land <folder>` on the `river-generator` branch.
 
 ### Generating inside a game (C#)
 
-`csharp/TerrainWater` is the same model as a .NET library with no Python:
+`addons/terrain_water/core` is the same model as a .NET library with no Python.
+To use it in a Godot game, copy the [Terrain Water addon](addons/terrain_water/README.md),
+which adds a `TerrainWaterMap` node. From C# it is:
 
 ```csharp
 var random = new SeededRandom(seed);
@@ -155,7 +158,7 @@ var window = GameWindow.Cut(map, random, size: 320, Feature.River);
 ```
 
 `window` holds ground heights every half metre and a water mesh. TermCity's
-`river-generator` branch builds against this folder and takes
+`river-generator` branch carries a copy of the addon and takes
 `--generate river|junction|lake`, using `Causes.Quick`: a 32 m mesh instead of
 16 m. On this PC at full speed a map then takes about 5 s rather than 34 s, and
 several times that when the processor is throttled. On seeds 501 to 524 as many
@@ -172,7 +175,8 @@ dotnet .\csharp\TerrainWater.Parity\bin\Release\net10.0\TerrainWater.Parity.dll 
 python .\tools\reliability.py --csharp --seeds 501-524
 ```
 
-Run the parity check after changing the model in either language.
+Run the parity check after changing the model in either language, and
+`python .\tools\check_plugin.py --godot <godot>` after changing the addon.
 
 ### Tuning the game's maps
 

@@ -2,16 +2,13 @@
 
   <PropertyGroup>
     <TargetFramework>net10.0</TargetFramework>
-    <ImplicitUsings>enable</ImplicitUsings>
+    <!-- Off, so that the sources also compile inside a game project that has no implicit usings. -->
+    <ImplicitUsings>disable</ImplicitUsings>
     <Nullable>enable</Nullable>
     <!-- Always optimised: a game's debug build would otherwise make generation several times slower. -->
     <Optimize>true</Optimize>
     <!-- Source link cannot read this repository's SHA-256 commit ids. -->
     <EnableSourceControlManagerQueries>false</EnableSourceControlManagerQueries>
   </PropertyGroup>
-
-  <ItemGroup>
-    <PackageReference Include="Delaunator" Version="1.0.11" />
-  </ItemGroup>
 
 </Project>

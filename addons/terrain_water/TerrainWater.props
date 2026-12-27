@@ -1,0 +1,10 @@
+<Project>
+  <!--
+    Optional. Import from a game's .csproj to build the generator as its own optimised library, so that debug
+    runs generate at full speed:  <Import Project="addons\terrain_water\TerrainWater.props" />
+  -->
+  <ItemGroup>
+    <Compile Remove="$(MSBuildThisFileDirectory)core/**/*.cs" />
+    <ProjectReference Include="$(MSBuildThisFileDirectory)core/TerrainWater.csproj" />
+  </ItemGroup>
+</Project>

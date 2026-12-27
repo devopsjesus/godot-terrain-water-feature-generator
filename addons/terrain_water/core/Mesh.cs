@@ -1,4 +1,10 @@
-using DelaunatorSharp;
+#nullable enable
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
+using TerrainWater.Delaunay;
 
 namespace TerrainWater;
 
@@ -55,7 +61,7 @@ public sealed class Mesh
             everything.AddRange(mirrored);
         }
 
-        var delaunay = new Delaunator(everything.Select(p => (IPoint)new DelaunatorSharp.Point(p.X, p.Y)).ToArray());
+        var delaunay = new Delaunator(everything.Select(p => (IPoint)new Delaunay.Point(p.X, p.Y)).ToArray());
         var triangles = delaunay.Triangles;
         var halfedges = delaunay.Halfedges;
         var centres = new Point[triangles.Length / 3];

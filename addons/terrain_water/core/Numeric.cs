@@ -1,3 +1,10 @@
+#nullable enable
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
+
 namespace TerrainWater;
 
 /// <summary>A row-major raster; row is y and column is x.</summary>

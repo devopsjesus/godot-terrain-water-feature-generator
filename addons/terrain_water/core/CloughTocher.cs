@@ -1,4 +1,10 @@
-using DelaunatorSharp;
+#nullable enable
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
+using TerrainWater.Delaunay;
 
 namespace TerrainWater;
 
@@ -18,7 +24,7 @@ public sealed class CloughTocher
     {
         _points = points.ToArray();
         _values = values.ToArray();
-        var delaunay = new Delaunator(_points.Select(p => (IPoint)new DelaunatorSharp.Point(p.X, p.Y)).ToArray());
+        var delaunay = new Delaunator(_points.Select(p => (IPoint)new Delaunay.Point(p.X, p.Y)).ToArray());
         _triangles = delaunay.Triangles;
         _adjacent = new int[_triangles.Length];
         for (var t = 0; t < _triangles.Length / 3; t++)

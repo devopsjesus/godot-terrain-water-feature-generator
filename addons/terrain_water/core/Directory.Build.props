@@ -1,0 +1,7 @@
+<Project>
+  <PropertyGroup>
+    <!-- Keep build output out of the addon folder, where a game would compile it as its own source. -->
+    <BaseIntermediateOutputPath>$(MSBuildThisFileDirectory)../../../.godot/terrain_water/obj/</BaseIntermediateOutputPath>
+    <BaseOutputPath>$(MSBuildThisFileDirectory)../../../.godot/terrain_water/bin/</BaseOutputPath>
+  </PropertyGroup>
+</Project>

@@ -1,7 +1,7 @@
 ﻿<Project Sdk="Microsoft.NET.Sdk">
 
   <ItemGroup>
-    <ProjectReference Include="..\TerrainWater\TerrainWater.csproj" />
+    <ProjectReference Include="..\..\addons\terrain_water\core\TerrainWater.csproj" />
   </ItemGroup>
 
   <PropertyGroup>
