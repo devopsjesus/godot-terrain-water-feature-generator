@@ -7,8 +7,7 @@ scientific prediction.
 
 The generator is the Godot addon in
 [addons/terrain_water](addons/terrain_water/README.md), written in C#. Copy it
-into a game, or call its model from C#. Python is used only to score maps against
-real places.
+into a game, or call its model from C#.
 
 ## Status
 
@@ -24,9 +23,10 @@ each map is one square without streaming.
 | Folder | What it holds |
 | --- | --- |
 | `addons/terrain_water` | The model (`core/`) and the Godot node, preview and demo |
-| `csharp/TerrainWater.Tests` | Behaviour tests for the model |
-| `csharp/TerrainWater.Score` | Writes one map for the scorer |
-| `tools`, `references` | Realism measures and the real sites they are judged against |
+| `csharp/TerrainWater.Tests` | Behaviour tests |
+| `csharp/TerrainWater.Score` | Scores generated maps against real places |
+| `csharp/TerrainWater.PluginCheck` | Tries the addon in empty Godot projects |
+| `references` | The real sites and their measurements |
 
 ## Test
 
@@ -34,39 +34,27 @@ Needs the .NET 10 SDK.
 
 ```powershell
 dotnet test csharp/TerrainWater.Tests
-python tools/check_plugin.py --godot <godot>   # the addon in empty Godot projects
+dotnet run -c Release --project csharp/TerrainWater.PluginCheck -- --godot <godot>
 ```
 
 Run the second after changing the addon; it needs the .NET edition of Godot 4.7.
 
 ## Score maps against real places
 
-Scoring needs Python. Create its environment once with
-[micromamba](https://mamba.readthedocs.io/en/latest/installation/micromamba-installation.html)
-or Conda:
-
 ```powershell
-micromamba create -p .\.conda -f environment.yml
-micromamba activate .\.conda
-```
-
-Then:
-
-```powershell
-dotnet build csharp/TerrainWater.Score -c Release
-python tools/reliability.py --seeds 501-524
-python tools/reliability.py --seeds 501-524 --config my-causes.json
-python -m pytest
-ruff check tools tests
+dotnet run -c Release --project csharp/TerrainWater.Score -- --seeds 501-524
+dotnet run -c Release --project csharp/TerrainWater.Score -- --seeds 501-524 --config my-causes.json
 ```
 
 It builds each map, measures terrain and water, and reports how many fall within
 the ranges of 20 real 4 km sites; see the
-[definition of done](docs/definition-of-done.md). Tune on one block of seeds and
-confirm on another you have not looked at.
+[definition of done](docs/definition-of-done.md). `--output results.json` keeps
+every measurement. Tune on one block of seeds and confirm on another you have not
+looked at.
 
-`tools/references.py measure` measures the real sites again, and `select` chooses
-new ones. Both download USGS data.
+The same tool takes `measure`, to measure the real sites again, or `select`, to
+choose new ones. Both download USGS data, cached under `generated/references`;
+`measure` also writes a picture of each site to `sites.html` there.
 
 ## How the model works
 
@@ -108,10 +96,11 @@ mesh, and several times that on a throttled processor.
 
 ## History
 
-The generator was first written in Python, together with several experiments that
-it replaced: a Landlab catchment model, meanderpy migration, rule-based river
-shaping and shallow-water solver checks. The `python-generator` tag is the last
-state with all of it; `exploration-baseline` is where the experiments last ran.
+The generator and its scorer were first written in Python, together with several
+experiments that were replaced: a Landlab catchment model, meanderpy migration,
+rule-based river shaping and shallow-water solver checks. The `python-generator`
+tag is the last state with all of it; `exploration-baseline` is where the
+experiments last ran. The C# scorer gave the same numbers as the Python one.
 
 Licence: MIT, see [LICENSE](LICENSE). Third-party code is listed in the addon's
 [NOTICE.md](addons/terrain_water/NOTICE.md).

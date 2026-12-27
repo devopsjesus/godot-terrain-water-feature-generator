@@ -1,27 +1,57 @@
-// Generates one 4 km map and writes it for tools/reliability.py to score.
-// args: <seed> <output folder> [causes.json]
-using System.Runtime.InteropServices;
+// Generate many seeds and report how often maps pass and what the failures share.
+// Without --config, maps use the settings a game uses.
+
+using System.Diagnostics;
 using System.Text.Json;
 using TerrainWater;
+using TerrainWater.Score;
 
-if (args is not [var seed, var target, .. var config])
+const double mapSpacingM = 2;
+const string usage = """
+    usage: --seeds 501-524 [--config causes.json] [--output results.json]
+           measure    measure the committed reference sites again
+           select     choose new reference sites by rule (changes the reference set)
+    """;
+
+if (args is ["measure"]) { References.Measure(); return 0; }
+if (args is ["select"]) { References.Select(); return 0; }
+
+string? seeds = null, config = null, output = null;
+for (var i = 0; i + 1 < args.Length; i += 2)
+    switch (args[i])
+    {
+        case "--seeds": seeds = args[i + 1]; break;
+        case "--config": config = args[i + 1]; break;
+        case "--output": output = args[i + 1]; break;
+        default: Console.Error.WriteLine(usage); return 2;
+    }
+if (seeds is null || args.Length % 2 != 0) { Console.Error.WriteLine(usage); return 2; }
+
+var range = seeds.Split('-');
+int first = int.Parse(range[0]), last = int.Parse(range[^1]);
+var causes = config is null ? Causes.Quick : Causes.FromJson(File.ReadAllText(config), Causes.Quick);
+var ranges = Ranges.Load(References.RangesPath);
+
+var results = new List<MapResult>();
+foreach (var seed in Enumerable.Range(first, last - first + 1))
 {
-    Console.Error.WriteLine("usage: TerrainWater.Score <seed> <output folder> [causes.json]");
-    return 2;
+    var watch = Stopwatch.StartNew();
+    var map = Landscape.Generate(new SeededRandom(seed), causes);
+    var values = Verdict.MeasureMap(map, mapSpacingM);
+    var (downhill, throughLake) = Verdict.CheckWater(map.Rivers);
+    var mustHaves = downhill && throughLake;
+    var (outside, passed) = Verdict.Judge(values, mustHaves, ranges);
+    results.Add(new(seed, passed, mustHaves, outside, values, watch.Elapsed.TotalSeconds));
+    Console.WriteLine($"{seed} {(passed ? "pass" : "FAIL")} {watch.Elapsed.TotalSeconds:F0}s "
+        + $"[{string.Join(", ", outside)}]{(mustHaves ? "" : " NO-LAKE")}");
 }
 
-// Score what a game makes: the quick mesh, unless the file says otherwise.
-var causes = config is [var path] ? Causes.FromJson(File.ReadAllText(path), Causes.Quick) : Causes.Quick;
-var map = Landscape.Generate(new SeededRandom(int.Parse(seed)), causes);
-
-Directory.CreateDirectory(target);
-File.WriteAllBytes(Path.Combine(target, "ground.f64"), MemoryMarshal.AsBytes(map.Ground.Data.AsSpan()).ToArray());
-File.WriteAllBytes(Path.Combine(target, "level.f64"), MemoryMarshal.AsBytes(map.Level.Data.AsSpan()).ToArray());
-File.WriteAllBytes(Path.Combine(target, "lake.u8"), map.Lake.Select(wet => wet ? (byte)1 : (byte)0).ToArray());
-File.WriteAllText(Path.Combine(target, "rivers.json"), JsonSerializer.Serialize(map.Rivers.Select((r, id) => new
+var indented = new JsonSerializerOptions { WriteIndented = true };
+var summary = Verdict.Summarize(results);
+Console.WriteLine(JsonSerializer.Serialize(summary, indented));
+if (output is not null)
 {
-    id, downstream_reach = r.Downstream, start_lake_id = r.StartLake, end_lake_id = r.EndLake,
-    points_xy_m = r.Xy.Select(p => new[] { p.X, p.Y }), water_elevation_m = r.Stage, width_m = r.Width,
-    nominal_depth_m = r.Depth,
-})));
+    Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(output))!);
+    File.WriteAllText(output, JsonSerializer.Serialize(new { config, summary, maps = results }, indented) + "\n");
+}
 return 0;

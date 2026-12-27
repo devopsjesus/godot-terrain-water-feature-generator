@@ -94,9 +94,12 @@ in [hills-measured.json](../references/hills-measured.json). Data is USGS 3DEP
 and NHDPlus HR, both public domain; downloads are cached in `generated/`.
 
 ```powershell
-python .\tools\reliability.py --seeds 501-524   # scores generated maps; offline
-python .\tools\references.py measure            # downloads and re-measures the sites
-python .\tools\references.py select             # picks a new site set; changes the ranges
+$score = 'csharp/TerrainWater.Score'
+dotnet run -c Release --project $score -- --seeds 501-524   # scores generated maps; offline
+dotnet run -c Release --project $score -- measure            # downloads and re-measures the sites
+dotnet run -c Release --project $score -- select             # picks a new site set; changes the ranges
 ```
 
-`select` queries live services, so a later run may choose different sites.
+The committed sites were chosen by the earlier Python version of this rule (tag
+`python-generator`). `select` now shuffles candidates differently, so it picks
+another set, without the two exclusions made by eye.

@@ -20,6 +20,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\..\addons\terrain_water\core\TerrainWater.csproj" />
+    <ProjectReference Include="..\TerrainWater.Score\TerrainWater.Score.csproj" />
   </ItemGroup>
 
 </Project>

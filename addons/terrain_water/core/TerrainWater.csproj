@@ -12,6 +12,7 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <InternalsVisibleTo Include="TerrainWater.Score" />
     <InternalsVisibleTo Include="TerrainWater.Tests" />
   </ItemGroup>
 

@@ -2,6 +2,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\..\addons\terrain_water\core\TerrainWater.csproj" />
+    <InternalsVisibleTo Include="TerrainWater.Tests" />
   </ItemGroup>
 
   <PropertyGroup>

@@ -21,25 +21,6 @@ jobs:
         with:
           dotnet-version: 10.0.x
       - run: dotnet test csharp/TerrainWater.Tests
-      - run: dotnet build csharp/TerrainWater.Score -c Release
-
-  scoring:
-    runs-on: ubuntu-24.04
-    defaults:
-      run:
-        shell: bash -el {0}
-    steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
-      - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9
-        with:
-          dotnet-version: 10.0.x
-      - uses: mamba-org/setup-micromamba@add3a49764cedee8ee24e82dfde87f5bc2914462
-        with:
-          micromamba-version: 2.5.0-2
-          environment-file: environment.yml
-      - run: ruff check tools tests
-      - run: python -m pytest -q
+      - run: dotnet build csharp/TerrainWater.PluginCheck -c Release
       - name: Score one generated map
-        run: |
-          dotnet build csharp/TerrainWater.Score -c Release
-          python tools/reliability.py --seeds 501
+        run: dotnet run -c Release --project csharp/TerrainWater.Score -- --seeds 501
