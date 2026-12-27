@@ -51,8 +51,25 @@ const string script = """
     	var image: Image = map.GetHeightImage()
     	var good: bool = deepest > 0.2 and not hit.is_empty() and abs(hit.position.y - height) < 0.3 \
     		and image.get_width() == 641 and map.GetHeights().size() == 641 * 641
-    	_end("water vertices %d, deepest %.2f m, height %.2f m, ray %s" % [
-    		vertices.size(), deepest, height, hit.get("position", "missed")], 0 if good else 1)
+    	var found := "water vertices %d, deepest %.2f m, height %.2f m, ray %s" % [
+    		vertices.size(), deepest, height, hit.get("position", "missed")]
+    	if not good:
+    		_end(found, 1)
+    		return
+    	# Settings left untouched must not override any of the generator's defaults.
+    	var other = load("res://addons/terrain_water/TerrainWaterMap.cs").new()
+    	other.Seed = 7
+    	other.GenerateOnReady = false
+    	other.BuildPreview = false
+    	other.BuildCollision = false
+    	other.Settings = load("res://addons/terrain_water/TerrainWaterCauses.cs").new()
+    	other.Failed.connect(func(message): _end("FAILED with untouched settings " + message, 1))
+    	other.Generated.connect(func():
+    		var same: bool = other.GetHeights() == map.GetHeights()
+    		_end(found + (", untouched settings match" if same else ", untouched settings CHANGE the map"), 0 if same else 1))
+    	root.add_child(other)
+    	await process_frame
+    	other.Generate()
 
     func _end(message: String, code: int) -> void:
     	print("PLUGIN_CHECK ", "ok " if code == 0 else "BAD ", message)

@@ -8,7 +8,7 @@ using TerrainWater.Score;
 
 const double mapSpacingM = 2;
 const string usage = """
-    usage: --seeds 501-524 [--config causes.json] [--output results.json]
+    usage: --seeds 501-524 [--config causes.json] [--output results.json] [--require passing]
            measure    measure the committed reference sites again
            select     choose new reference sites by rule (changes the reference set)
     """;
@@ -17,12 +17,14 @@ if (args is ["measure"]) { References.Measure(); return 0; }
 if (args is ["select"]) { References.Select(); return 0; }
 
 string? seeds = null, config = null, output = null;
+int? require = null;
 for (var i = 0; i + 1 < args.Length; i += 2)
     switch (args[i])
     {
         case "--seeds": seeds = args[i + 1]; break;
         case "--config": config = args[i + 1]; break;
         case "--output": output = args[i + 1]; break;
+        case "--require": require = int.Parse(args[i + 1]); break;
         default: Console.Error.WriteLine(usage); return 2;
     }
 if (seeds is null || args.Length % 2 != 0) { Console.Error.WriteLine(usage); return 2; }
@@ -54,4 +56,5 @@ if (output is not null)
     Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(output))!);
     File.WriteAllText(output, JsonSerializer.Serialize(new { config, summary, maps = results }, indented) + "\n");
 }
-return 0;
+// With --require, fail unless every map meets the must-haves and at least that many pass.
+return require is null || (summary.MustHaves == summary.Maps && summary.Passing >= require) ? 0 : 1;

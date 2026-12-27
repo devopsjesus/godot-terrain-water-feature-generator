@@ -55,9 +55,13 @@ public class WindowTests
         var column = Enumerable.Range(0, 129).Select(row => window.Heights[row * 129 + 64]).ToArray();
         var wet = column.Count(h => h < level - .05f);
         Assert.InRange(wet * .5, 8.5, 10.5); // a 10 m channel, narrower just above the bed
-        Assert.InRange(level - column.Min(), .75f, .85f);
-        var middle = Array.IndexOf(column, column.Min());
-        Assert.InRange(column[middle + 20], 2.4f, 3.6f); // the floodplain, 10 m from midstream
+        var bed = column.Min();
+        Assert.InRange(level - bed, .75f, .85f);
+        var middle = Array.IndexOf(column, bed);
+        // The floodplain, 10 m from midstream, where the window says it is.
+        Assert.InRange(column[middle + 20] - window.FloodplainHeight, -.6f, .6f);
+        Assert.InRange(window.Heights.Min(), 0, .001f);
+        Assert.Null(window.LakeLevel);
         Assert.All(Vertices(window), v => Assert.Equal(1, Math.Abs(v[3]), 4)); // flows along the river
         for (var i = 0; i < window.WaterIndices.Length; i += 3)
         {
@@ -83,7 +87,7 @@ public class WindowTests
     }
 
     [Fact]
-    public void A_lake_window_shows_the_slide_and_no_bare_low_ground()
+    public void A_lake_window_shows_the_slide_and_reports_the_water_level()
     {
         var window = GameWindow.Cut(Dammed((_, _) => false), new SeededRandom(1), 160, Feature.Lake, roughness: 0);
 
@@ -91,9 +95,8 @@ public class WindowTests
         Assert.NotEmpty(drifting);
         var surface = drifting[0][1];
         Assert.All(drifting, v => Assert.Equal(surface, v[1], 4));
+        Assert.Equal(surface, window.LakeLevel!.Value, 3);
         Assert.InRange(Height(window, 320, 240) - surface, 2.9f, 3.1f); // the slide stands in the valley
-        var dry = window.Heights.Where(h => h > surface).Order().ToArray();
-        Assert.True(dry[dry.Length / 100] >= 2.9f, "low ground would be drawn as bare earth");
     }
 
     [Fact]

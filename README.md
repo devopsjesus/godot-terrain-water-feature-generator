@@ -49,8 +49,9 @@ dotnet run -c Release --project csharp/TerrainWater.Score -- --seeds 501-524 --c
 It builds each map, measures terrain and water, and reports how many fall within
 the ranges of 20 real 4 km sites; see the
 [definition of done](docs/definition-of-done.md). `--output results.json` keeps
-every measurement. Tune on one block of seeds and confirm on another you have not
-looked at.
+every measurement, and `--require 4` fails the run unless all maps meet the
+must-haves and at least four pass. Tune on one block of seeds and confirm on
+another you have not looked at.
 
 The same tool takes `measure`, to measure the real sites again, or `select`, to
 choose new ones. Both download USGS data, cached under `generated/references`;
@@ -75,13 +76,19 @@ choose new ones. Both download USGS data, cached under `generated/references`;
   Water then finds the lowest way over the debris.
 - **Game square:** a few hundred metres are cut out around a river, junction or
   lake and redrawn every half metre. Ground texture finer than the mesh is noise.
+  Heights start at 0, and the square reports where its low ground and lake lie,
+  so a game can place or colour them its own way.
 
 ## Tune it
 
 Settings are the causes in
-[Causes.cs](addons/terrain_water/core/Causes.cs), in a JSON file such as
-[examples/game-causes.json](examples/game-causes.json). Anything left out keeps
-its default, and unknown names are rejected.
+[Causes.cs](addons/terrain_water/core/Causes.cs), which holds the only defaults.
+A JSON file, or a game's own code, changes only what it names; unknown names are
+rejected.
+
+```json
+{ "stream_area_m2": 2000000 }
+```
 
 | Setting | Raising it |
 | --- | --- |

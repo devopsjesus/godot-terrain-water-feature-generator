@@ -17,8 +17,6 @@ public sealed class GameWindow
 {
     public const double SpacingM = .5;
     private const double RiverStepM = .5;
-    private const double FloodplainHeightM = 3; // where the game expects grass rather than bare earth
-    private const double LakeLevelM = 2.5;
     private const double LakeDrift = .15;
     private const double MouthM = 14; // how far an inflow's channel carries on into the lake
     private const double MostFlare = .25; // metres of extra width per metre along a stream nearing a junction
@@ -28,8 +26,14 @@ public sealed class GameWindow
 
     public required int SizeM { get; init; }
     public required Point Origin { get; init; }
-    /// <summary>Ground heights, row by row along y, <c>2 * SizeM + 1</c> a side.</summary>
+    /// <summary>Ground heights from 0 at the lowest, row by row along y, <c>2 * SizeM + 1</c> a side.</summary>
     public required float[] Heights { get; init; }
+    /// <summary>
+    /// The height of the low ground beside the water, for games that colour or place things by height.
+    /// </summary>
+    public required float FloodplainHeight { get; init; }
+    /// <summary>The lake's surface height, or null where the square has no lake.</summary>
+    public required float? LakeLevel { get; init; }
     /// <summary>Five values per vertex: x, water level, y, and the flow direction along x and y.</summary>
     public required float[] WaterVertices { get; init; }
     public required int[] WaterIndices { get; init; }
@@ -290,35 +294,25 @@ public sealed class GameWindow
         }
         var (ground, level, beyond) = FineGround(smooth, local, roughness, random.Stream("texture"), reach, stage);
 
-        double shift;
-        if (hasLake)
-        {
-            // The slide dams the river far above the ground below it. The game draws low ground as bare earth,
-            // so lift the whole square until the low ground is grassed, whatever that makes the lake's level.
-            var dry = Enumerable.Range(0, beyond.Length)
-                .Where(i => !(reach[i] && ground.Data[i] < stage) && beyond[i] > 3)
-                .Select(i => ground.Data[i]).ToArray();
-            shift = Math.Max(LakeLevelM - stage, FloodplainHeightM - Numeric.Percentile(dry, 10));
-        }
-        else
-        {
-            // Set by the low end of the floodplain, so that falling ground does not read as mud.
-            var banks = Enumerable.Range(0, beyond.Length).Where(i => beyond[i] > 3 && beyond[i] < 15)
-                .Select(i => ground.Data[i]).ToArray();
-            shift = FloodplainHeightM - Numeric.Percentile(banks, 10);
-        }
+        // The low end of the ground beside the water. With a lake the slide stands far above the ground below
+        // it, so all the dry ground counts.
+        var low = Numeric.Percentile(Enumerable.Range(0, beyond.Length)
+            .Where(i => beyond[i] > 3 && (hasLake ? !(reach[i] && ground.Data[i] < stage) : beyond[i] < 15))
+            .Select(i => ground.Data[i]).ToArray(), 10);
         var inLake = new bool[side * side];
         for (var i = 0; i < inLake.Length; i++) inLake[i] = reach[i] && ground.Data[i] < stage;
+        var lowest = ground.Data.Min();
         for (var i = 0; i < ground.Data.Length; i++)
         {
-            ground.Data[i] += shift;
-            level.Data[i] += shift;
+            ground.Data[i] -= lowest;
+            level.Data[i] -= lowest;
         }
         Point? outlet = hasLake ? map.DamAt!.Value - origin : null;
         var (vertices, indices) = WaterMesh(ground, level, local, inLake, outlet);
         return new GameWindow
         {
             SizeM = size, Origin = origin, Heights = ground.Data.Select(v => (float)v).ToArray(),
+            FloodplainHeight = (float)(low - lowest), LakeLevel = hasLake ? (float)(stage - lowest) : null,
             WaterVertices = vertices, WaterIndices = indices,
         };
     }

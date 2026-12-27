@@ -68,7 +68,8 @@ var window = GameWindow.Cut(map, random, size: 320, Feature.River,
 ```
 
 `Causes.FromJson` reads settings from a file. `window` holds `Heights`,
-`WaterVertices` and `WaterIndices`.
+`WaterVertices` and `WaterIndices`. Heights start at 0 at the lowest ground;
+`FloodplainHeight` and `LakeLevel` say where the low ground and lake lie.
 
 ## Limits
 

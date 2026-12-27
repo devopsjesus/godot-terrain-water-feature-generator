@@ -195,7 +195,7 @@ public partial class TerrainWaterMap : Node3D
                 normals[i] = normal;
                 var shore = !float.IsNaN(_levels[i]) && height < _levels[i] + .25f;
                 // Higher ground is paler, so that hills read from above.
-                var turf = grass.Lerp(upland, Mathf.SmoothStep(3, 30, height));
+                var turf = grass.Lerp(upland, Mathf.SmoothStep(0, 27, height - window.FloodplainHeight));
                 colors[i] = shore ? earth : turf.Lerp(rock, Mathf.SmoothStep(.2f, .45f, 1 - normal.Y));
             }
         var next = 0;
