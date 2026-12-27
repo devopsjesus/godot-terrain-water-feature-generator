@@ -72,6 +72,23 @@ def test_dam_makes_a_lake_that_the_river_enters_and_leaves():
     assert np.all(carved <= dam.ground)
     column = int(inflow.xy[10, 0] / SPACING)
     assert level[100, column] > carved[100, column]
+    notch = water.channel_widths(outlet, RUNOFF)[0]
+    assert notch[0] > 2 * notch[-1]  # flared where it leaves the lake
+
+
+def test_slide_margin_is_lobed_rather_than_a_straight_wall():
+    y, x = np.indices((801, 801)) * 2.0
+    ground = 20 + 0.01 * (1600 - x) + 0.15 * np.abs(y - 800)
+    xy = np.column_stack((np.arange(0, 1600.1, 4), np.full(401, 800.0)))
+    reaches = [water.Reach(xy, np.linspace(4e6, 5e6, len(xy)), 0, 1)]
+    water.set_stages(reaches, ground, 2.0, RUNOFF)
+
+    dam = water.build_dam(reaches, ground, 2.0, 10.0, np.random.default_rng(1), margin=300)
+
+    rows = np.flatnonzero(dam.lake.sum(axis=1) > 0)[4:-4]
+    shore = np.array([np.flatnonzero(dam.lake[row]).max() * 2.0 for row in rows])
+    straight = np.polyval(np.polyfit(rows, shore, 1), rows)
+    assert np.abs(shore - straight).max() > 5
 
 
 def test_only_rivers_feeding_the_lake_are_raised_to_it():

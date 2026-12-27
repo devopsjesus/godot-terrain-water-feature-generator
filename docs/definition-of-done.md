@@ -51,15 +51,16 @@ the same code for real terrain and for our maps.
 | --- | --- | --- | --- |
 | 101 to 105 (the test) | 5 of 5 | 5 of 5 | The set passes |
 | 401 to 424 (used for tuning) \*\*\* | 24 of 24 | 22 of 24 | 94% |
-| 501 to 524 (held back) | 24 of 24 | 20 of 24 | 80% |
+| 501 to 524 (held back) | 24 of 24 | 22 of 24 | 94% |
 
 \*\*\* Measured before bends were limited to a radius of 1.5 channel widths and
-kept clear of neighbouring channels.
+kept clear of neighbouring channels, and before the landslide dam got a lobed
+margin and debris banked against the valley sides.
 
-Trust the held-back row. It scored 21 of 24 before the bend limit, which removed
-corner-like bends at the ends of river segments and pushed one stream junction
-angle just outside its range. Before the reliability changes, 401 to 424 scored
-16 of 24, with 20 meeting the must-haves and a 30% chance for a set.
+Trust the held-back row, though these seeds have now been re-run after each of
+those changes, so it is no longer a first look. Before the reliability changes,
+401 to 424 scored 16 of 24, with 20 meeting the must-haves and a 30% chance for a
+set.
 
 **Read this with the following in mind.** Each map is now cut from the eroded
 world by the rule used for the real sites (around a lake, 50 to 300 m of relief),

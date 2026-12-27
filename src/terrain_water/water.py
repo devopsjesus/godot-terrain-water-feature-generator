@@ -10,7 +10,13 @@ from collections.abc import Callable
 from dataclasses import dataclass
 
 import numpy as np
-from scipy.ndimage import gaussian_filter, gaussian_filter1d, label, map_coordinates
+from scipy.ndimage import (
+    binary_dilation,
+    gaussian_filter,
+    gaussian_filter1d,
+    label,
+    map_coordinates,
+)
 from scipy.spatial import cKDTree
 
 from terrain_water.bends import migrate
@@ -23,7 +29,11 @@ BANK_SLOPE = 0.6
 DAM_FACE_SLOPE = 0.2
 DAM_HALF_CREST_M = 15.0
 DAM_REACH_M = 600.0  # widest half-valley a slide can block
+DAM_LOBES_M = ((18.0, 190.0), (8.0, 75.0))  # how far the margin wanders, and how often
+DAM_APRON_M = 14.0  # height over which debris banks up against what it rests on
 SPILL_NOTCH_M = 1.0
+SPILL_FLARE = 1.5  # extra width at the lip of the notch, as a multiple of the channel
+SPILL_FLARE_WIDTHS = 2.5  # channel widths over which that dies away
 MINIMUM_LAKE_M2 = 30_000.0  # the real reference lakes are 0.03 to 0.8 km2
 MAXIMUM_LAKE_M2 = 800_000.0  # larger floods the map this is meant to be part of
 MINIMUM_DAMMED_AREA_M2 = 3_000_000.0  # smaller streams cannot keep a lake of note filled
@@ -45,6 +55,19 @@ def channel_size(area: np.ndarray, runoff: float) -> tuple[np.ndarray, np.ndarra
     """Bankfull width and depth in metres; `runoff` is flood flow in m3/s per km2."""
     flow = runoff * np.asarray(area) / 1e6
     return np.maximum(MINIMUM_WIDTH_M, 4.0 * flow**0.5), np.maximum(0.3, 0.3 * flow**0.4)
+
+
+def channel_widths(reach: Reach, runoff: float) -> tuple[np.ndarray, np.ndarray]:
+    """Width and depth along a reach.
+
+    Where a river overflows a lake its notch flares, so the shore turns into the
+    channel instead of meeting it square.
+    """
+    width, depth = channel_size(reach.area, runoff)
+    if reach.start_lake >= 0:
+        arc = np.r_[0, np.cumsum(np.linalg.norm(np.diff(reach.xy, axis=0), axis=1))]
+        width = width * (1 + SPILL_FLARE * np.exp(-arc / (SPILL_FLARE_WIDTHS * width[0])))
+    return width, depth
 
 
 def chains(receiver: np.ndarray, area: np.ndarray, threshold: float) -> list[list[int]]:
@@ -159,6 +182,17 @@ class Dam:
     height: float
 
 
+def _heap(ground: np.ndarray, top: np.ndarray, body: np.ndarray, spacing: float) -> np.ndarray:
+    """Lay slide debris on the ground, banked into the creases where the two meet.
+
+    Debris piles against a slope instead of ending in a sharp edge on it, so the
+    shoreline turns smoothly from the dam onto the valley side.
+    """
+    near = binary_dilation(body, iterations=round(DAM_APRON_M / DAM_FACE_SLOPE / spacing))
+    fill = np.maximum(DAM_APRON_M - np.abs(ground - top), 0) ** 2 / (4 * DAM_APRON_M)
+    return np.where(near, np.maximum(ground, top) + fill, ground)
+
+
 def build_dam(
     reaches: list[Reach], ground: np.ndarray, spacing: float, height: float,
     rng: np.random.Generator, margin: float = 500.0, rejected: Counter | None = None,
@@ -221,6 +255,11 @@ def _dam_river(
         across = dy * along[0] - dx * along[1]
         # A slide tongue bows downstream rather than forming a straight wall.
         downstream = dx * along[0] + dy * along[1] - across**2 / (2 * DAM_REACH_M)
+        # Its margin is lobed. The phase follows the river, so a site gets the same
+        # shape when it is found again on the finer map.
+        phase = 5 * np.arctan2(along[1], along[0])
+        for amplitude, wavelength in DAM_LOBES_M:
+            downstream -= amplitude * np.sin(2 * np.pi * across / wavelength + phase)
         crest = stage[index] + height
         top = crest - np.maximum(np.abs(downstream) - DAM_HALF_CREST_M, 0) * DAM_FACE_SLOPE
         top += hummocks[window]
@@ -234,7 +273,7 @@ def _dam_river(
             rejected["valley_too_wide"] += 1
             continue
         dammed = ground.copy()
-        dammed[window] = np.where(body, np.maximum(ground[window], top), ground[window])
+        dammed[window] = _heap(ground[window], top, body, spacing)
         level = crest - SPILL_NOTCH_M
         offset = round((height / DAM_FACE_SLOPE + 2 * DAM_HALF_CREST_M) / POINT_SPACING_M)
         if index < offset or index + offset >= len(xy):
@@ -445,14 +484,14 @@ def add_water(
         # Every other point is enough for wide rivers; small ones need all to stay smooth.
         stride = 1 if channel_size(np.median(reach.area), runoff)[0] < 10 else 2
         keep = np.unique(np.r_[np.arange(0, len(reach.xy), stride), len(reach.xy) - 1])
-        width, depth = channel_size(reach.area[keep], runoff)
+        width, depth = channel_widths(reach, runoff)
         rivers.append({
             "id": index, "downstream_reach": reach.downstream,
             "source_start_node": reach.start, "source_end_node": reach.end,
             "start_lake_id": reach.start_lake, "end_lake_id": reach.end_lake,
             "points_xy_m": reach.xy[keep].tolist(),
             "water_elevation_m": reach.stage[keep].tolist(),
-            "width_m": width.tolist(), "nominal_depth_m": depth.tolist(),
+            "width_m": width[keep].tolist(), "nominal_depth_m": depth[keep].tolist(),
         })
     return Water(ground, level, lake_id, rivers, lakes, dict(rejected), cutoffs)
 
@@ -463,7 +502,10 @@ def carve(
     """Cut each channel into the ground; return the new ground and river water levels."""
     xy = np.concatenate([r.xy for r in reaches])
     stage = np.concatenate([r.stage for r in reaches])
-    width, depth = channel_size(np.concatenate([r.area for r in reaches]), runoff)
+    width, depth = (
+        np.concatenate(parts)
+        for parts in zip(*(channel_widths(r, runoff) for r in reaches), strict=True)
+    )
     return cut_channels(xy, stage, width, depth, ground, spacing)
 
 
