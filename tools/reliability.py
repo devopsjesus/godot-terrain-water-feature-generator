@@ -9,7 +9,9 @@ import hashlib
 import inspect
 import json
 import os
+import subprocess
 import sys
+import tempfile
 import time
 from collections import Counter
 from concurrent.futures import ProcessPoolExecutor, as_completed
@@ -29,6 +31,9 @@ from terrain_water.flood import flood  # noqa: E402
 from tools.references import RANGES, check_water, measure_map, verdict  # noqa: E402
 
 CACHE = ROOT / "generated" / "reliability"
+CSHARP = ROOT / "csharp" / "TerrainWater.Parity" / "bin" / "Release" / "net10.0" / (
+    "TerrainWater.Parity.dll"
+)
 SPACING = 2.0
 # Causes that act on the finished erosion surface, so they reuse its cache.
 AFTER_EROSION = {
@@ -63,23 +68,48 @@ def eroded(seed: int, causes: landscape.Causes):
     return mesh, bedrock, area
 
 
+def measure(seed: int, causes: landscape.Causes, ground, level, lake_id, rivers, sediment) -> dict:
+    values = measure_map(ground, level, level - ground, lake_id, SPACING, rivers)
+    hard = check_water(rivers)
+    failed, passed = verdict(values, hard, json.loads(RANGES.read_text(encoding="utf-8")))
+    return {
+        "seed": seed, "passed": passed, "must_haves": all(hard.values()), "outside": failed,
+        "values": values, "maximum_sediment_m": sediment,
+    }
+
+
 def run(job: tuple[int, landscape.Causes]) -> dict:
     seed, causes = job
     mesh, bedrock, area = eroded(seed, causes)
     started = time.perf_counter()
     ground, _, water, _ = landscape.build_map(seed, causes, mesh, bedrock, area, SPACING)
-    values = measure_map(
-        water.ground, water.level, water.level - water.ground, water.lake_id, SPACING,
-        water.rivers,
+    result = measure(
+        seed, causes, water.ground, water.level, water.lake_id, water.rivers,
+        float(np.max(ground - bedrock)),
     )
-    hard = check_water(water.rivers)
-    failed, passed = verdict(values, hard, json.loads(RANGES.read_text(encoding="utf-8")))
-    return {
-        "seed": seed, "passed": passed, "must_haves": all(hard.values()), "outside": failed,
-        "values": values, "maximum_sediment_m": float(np.max(ground - bedrock)),
+    return result | {
         "rejected_dam_sites": water.rejected_dam_sites,
         "water_seconds": time.perf_counter() - started,
     }
+
+
+def run_csharp(job: tuple[int, landscape.Causes]) -> dict:
+    """Score a map made by the C# port, which has its own random numbers and default causes."""
+    seed, causes = job
+    started = time.perf_counter()
+    with tempfile.TemporaryDirectory() as folder:
+        subprocess.run(["dotnet", str(CSHARP), "map", str(seed), folder], check=True)
+        side = round(landscape.MAP_SIZE_M / SPACING) + 1
+        ground, level = (
+            np.fromfile(Path(folder) / f"{name}.f64").reshape(side, side)
+            for name in ("ground", "level")
+        )
+        lake = np.fromfile(Path(folder) / "lake.u8", np.uint8).reshape(side, side)
+        rivers = json.loads((Path(folder) / "rivers.json").read_text(encoding="utf-8"))
+    result = measure(
+        seed, causes, ground, level, np.where(lake > 0, 0, -1).astype(np.int32), rivers, None,
+    )
+    return result | {"rejected_dam_sites": {}, "water_seconds": time.perf_counter() - started}
 
 
 def summarize(results: list[dict]) -> dict:
@@ -106,13 +136,21 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--seeds", type=_seeds, required=True, help="e.g. 401-424")
     parser.add_argument("--config", type=Path, help="JSON causes; omitted fields use defaults")
-    parser.add_argument("--jobs", type=int, default=6)
+    parser.add_argument("--jobs", type=int, help="Parallel maps; default 6, or 1 with --csharp")
     parser.add_argument("--output", type=Path, help="Write every seed's measurements as JSON")
+    parser.add_argument(
+        "--csharp", action="store_true",
+        help="Score the C# generator; build csharp/TerrainWater.Parity in Release first",
+    )
     args = parser.parse_args()
+    if args.csharp and args.config:
+        parser.error("--csharp uses the default causes")
     causes = landscape.load_causes(args.config) if args.config else landscape.Causes()
-    with ProcessPoolExecutor(max_workers=args.jobs) as pool:
+    # The C# generator already uses every core.
+    with ProcessPoolExecutor(max_workers=args.jobs or (1 if args.csharp else 6)) as pool:
         results = []
-        for job in as_completed([pool.submit(run, (seed, causes)) for seed in args.seeds]):
+        worker = run_csharp if args.csharp else run
+        for job in as_completed([pool.submit(worker, (seed, causes)) for seed in args.seeds]):
             result = job.result()
             results.append(result)
             reason = "" if result["must_haves"] else f" NO-LAKE {result['rejected_dam_sites']}"

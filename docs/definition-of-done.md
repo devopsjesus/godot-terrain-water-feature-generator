@@ -68,6 +68,10 @@ so relief no longer tests anything and lake area only partly does. Shoreline
 development is still the most common miss: our drowned valleys branch more than
 real lakes.
 
+The C# generator, which draws its own random numbers and so makes different maps
+from the same seeds, scored 20 of 24 on seeds 501 to 524, with all 24 meeting the
+must-haves.
+
 The visual review is still open.
 
 The earlier maps this target replaced all failed, with 7 to 10 measures outside.

@@ -143,6 +143,33 @@ added noise, not modelled terrain (`--roughness 0` turns it off).
 
 TermCity loads a window with `--land <folder>` on the `river-generator` branch.
 
+### Generating inside a game (C#)
+
+`csharp/TerrainWater` is the same model as a .NET library with no Python:
+
+```csharp
+var random = new SeededRandom(seed);
+var map = Landscape.Generate(random, new Causes());
+var window = GameWindow.Cut(map, random, size: 320, Feature.River);
+```
+
+`window` holds ground heights every half metre and a water mesh. TermCity's
+`river-generator` branch builds against this folder and takes
+`--generate river|junction|lake`. A map takes about 30 s to erode on this PC when
+it is running at full speed, and several times that when it is throttled.
+
+The C# code draws its own random numbers, so a seed makes a different map than in
+Python. Given the same numbers, every stage matches:
+
+```powershell
+python .\tools\parity.py --seed 401 --output .\generated\parity\401
+dotnet build .\csharp\TerrainWater.Parity -c Release
+dotnet .\csharp\TerrainWater.Parity\bin\Release\net10.0\TerrainWater.Parity.dll .\generated\parity\401
+python .\tools\reliability.py --csharp --seeds 501-524
+```
+
+Run the parity check after changing the model in either language.
+
 ### Godot preview
 
 ```powershell
