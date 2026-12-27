@@ -21,6 +21,7 @@ public sealed class GameWindow
     private const double LakeLevelM = 2.5;
     private const double LakeDrift = .15;
     private const double MouthM = 14; // how far an inflow's channel carries on into the lake
+    private const double MostFlare = .25; // metres of extra width per metre along a stream nearing a junction
     private const double BankReachM = 40;
     private const double LeveeM = 2;
     private const int MostTries = 8;
@@ -54,6 +55,21 @@ public sealed class GameWindow
         return new Channel(Enumerable.Range(0, target.Length).Select(i => new Point(x[i], y[i])).ToArray(),
             Along(river.Stage), Along(river.Width), Along(river.Depth), river.Downstream,
             river.EndLake >= 0, river.StartLake >= 0);
+    }
+
+    /// <summary>
+    /// Where streams run together they share one width. Keeps it up to the join, and flares a stream into it
+    /// gradually rather than in a step.
+    /// </summary>
+    private static Channel ShareWidth(Channel river)
+    {
+        if (river.Downstream < 0 || river.FromLake) return river;
+        var arc = Numeric.ArcLength(river.Xy);
+        var width = (double[])river.Width.Clone();
+        for (var i = 1; i < width.Length; i++) width[i] = Math.Max(width[i], width[i - 1]);
+        for (var i = width.Length - 2; i >= 0; i--)
+            width[i] = Math.Max(width[i], width[i + 1] - MostFlare * (arc[i + 1] - arc[i]));
+        return river with { Width = width };
     }
 
     /// <summary>Carries an inflow on into the lake, widening, so that no stub or sill is left between them.</summary>
@@ -257,7 +273,7 @@ public sealed class GameWindow
         var local = new List<Channel>();
         foreach (var course in channels)
         {
-            var channel = course.IntoLake ? OpenMouth(course) : course;
+            var channel = course.IntoLake ? OpenMouth(course) : ShareWidth(course);
             var keep = Enumerable.Range(0, channel.Xy.Length).Where(i =>
             {
                 var p = channel.Xy[i] - origin;

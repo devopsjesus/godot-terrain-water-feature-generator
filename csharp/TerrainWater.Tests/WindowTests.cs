@@ -135,6 +135,30 @@ public class WindowTests
     }
 
     [Fact]
+    public void A_stream_eases_into_the_width_it_shares_at_a_junction()
+    {
+        // As the model leaves a side stream: its own 4 m, then the shared 14 m, then its own again at the end.
+        var stream = Stream(new(240, 0), new(240, 240), _ => -.3, 4, downstream: 0);
+        for (var i = stream.Width.Length / 2 + 8; i < stream.Width.Length - 1; i++) stream.Width[i] = 14;
+        var points = MeshPoints();
+        var map = Map(Synthetic.Ground(Nodes, Nodes, 2, (_, _) => 0), new double[points.Length], points,
+        [
+            Stream(new(240, 240), new(480, 240), _ => -.3, 4),
+            stream,
+            Stream(new(0, 240), new(240, 240), _ => -.3, 4, downstream: 0),
+        ]);
+
+        var window = GameWindow.Cut(map, new SeededRandom(1), 128, Feature.Junction, roughness: 0);
+
+        var level = Vertices(window).Select(v => v[1]).Order().ElementAt(window.WaterVertices.Length / 10);
+        double WetWidth(double y) => Enumerable.Range(0, 61).Count(i => Height(window, 225 + i * .5, y) < level - .05f) * .5;
+        Assert.True(window.Origin.Y <= 180);
+        var widths = Enumerable.Range(0, 28).Select(i => WetWidth(180 + i * 2)).ToArray();
+        Assert.All(widths.Zip(widths.Skip(1)), pair => Assert.InRange(pair.Second - pair.First, -.5, 1.5));
+        Assert.True(widths[^1] > 11, $"still {widths[^1]} m wide at the join");
+    }
+
+    [Fact]
     public void A_junction_window_frames_the_junction()
     {
         var points = MeshPoints();
