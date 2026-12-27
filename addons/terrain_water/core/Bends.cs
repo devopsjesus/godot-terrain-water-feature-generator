@@ -139,10 +139,15 @@ public static class Bends
                     var window = Enumerable.Range(0, path.Count)
                         .Where(i => NearJoint(i, joint) && i >= low && i <= high).DefaultIfEmpty(joint).ToArray();
                     to = -1;
+                    var joined = new List<(IReadOnlyList<Point> Xy, int Start, int End)>();
                     foreach (var side in donors[course[k + 1]].Where(i => i != course[k])
                                  .OrderByDescending(i => reaches[i].Area[^1]))
+                    {
                         // The largest side stream settles where the junction is; any others join it there.
-                        to = Meet(reaches[side], path, window, to, WidthOf(area[joint]), WidthOf(reaches[side].Area[^1]));
+                        to = Meet(reaches[side], path, window, to, WidthOf(area[joint]),
+                            WidthOf(reaches[side].Area[^1]), joined);
+                        joined.Add((reaches[side].Xy, 3 + joined.Count, 1));
+                    }
                     if (to < 0) to = joint;
                 }
                 var reach = reaches[course[k]];
@@ -159,37 +164,53 @@ public static class Bends
         : Numeric.Interp(Numeric.Linspace(0, 1, count), Numeric.Linspace(0, 1, values.Length), values);
 
     /// <summary>
-    /// Ends a side stream on the trunk, curving in from a short way off it. <paramref name="node"/> is the trunk
-    /// point to end on, or -1 to take the nearest; returns the point used.
+    /// Ends a side stream on the trunk, swinging in from a short way off so that it arrives pointing downstream,
+    /// as tributaries do. <paramref name="node"/> is the trunk point to end on, or -1 to choose one; returns the
+    /// point used. <paramref name="joined"/> are the streams already brought in here.
     /// </summary>
-    private static int Meet(Reach side, List<Point> trunk, int[] window, int node, double trunkWidth, double width)
+    private static int Meet(Reach side, List<Point> trunk, int[] window, int node, double trunkWidth, double width,
+        List<(IReadOnlyList<Point> Xy, int Start, int End)> joined)
     {
+        static Point Unit(Point p) => p * (1 / Math.Max(p.Length, 1e-9));
         int Nearest(Point p) => window.MinBy(i => Point.Distance(trunk[i], p));
         var stop = 1;
         while (stop < side.Xy.Count - 1
                && Point.Distance(side.Xy[stop], trunk[Nearest(side.Xy[stop])]) > trunkWidth / 2 + 2 * width) stop++;
-        if (node < 0) node = Nearest(side.Xy[stop]);
+        if (node < 0)
+        {
+            // About as far downstream as the stream is off to the side.
+            node = Nearest(side.Xy[stop]);
+            var off = Point.Distance(side.Xy[stop], trunk[node]);
+            for (double along = 0; along < off && node < window[^1]; node++)
+                along += Point.Distance(trunk[node], trunk[node + 1]);
+        }
         var end = trunk[node];
-        var above = trunk.GetRange(window[0], Math.Max(node - window[0] + 1, 1));
-        var below = trunk.GetRange(node, Math.Max(window[^1] - node + 1, 1));
+        var downstream = Unit(trunk[Math.Min(node + 2, trunk.Count - 1)] - trunk[Math.Max(node - 2, 0)]);
+        // The trunk for a good way either side, to keep the new curve from crossing it.
+        var from = Math.Max(node - 100, 0);
+        var above = trunk.GetRange(from, node - from + 1);
+        var below = trunk.GetRange(node, Math.Min(100, trunk.Count - node));
         List<Point> path;
         while (true)
         {
             path = side.Xy.GetRange(0, stop);
             var last = path[^1];
             var gap = Point.Distance(last, end);
+            var toward = Unit(end - last);
             // Leave along the stream's own heading, unless that points away from where it must go.
             var heading = last - path[Math.Max(path.Count - 3, 0)];
-            var ahead = heading.X * (end - last).X + heading.Y * (end - last).Y > 0;
-            var control = ahead ? last + heading * (gap / 2 / heading.Length) : (last + end) * .5;
-            var steps = Math.Max(1, (int)Math.Ceiling(gap / Rivers.PointSpacingM));
+            var leave = heading.X * toward.X + heading.Y * toward.Y > 0 ? Unit(heading) : toward;
+            Point first = last + leave * (gap / 3), second = end - Unit(toward + downstream) * (gap / 3);
+            var steps = Math.Max(1, (int)Math.Ceiling(1.2 * gap / Rivers.PointSpacingM));
             path.AddRange(Enumerable.Range(1, steps).Select(i =>
             {
-                var t = (double)i / steps;
-                return i == steps ? end : last * ((1 - t) * (1 - t)) + control * (2 * t * (1 - t)) + end * (t * t);
+                double t = (double)i / steps, s = 1 - t;
+                return i == steps ? end
+                    : last * (s * s * s) + first * (3 * s * s * t) + second * (3 * s * t * t) + end * (t * t * t);
             }));
-            // A curve that would swing across the trunk has to start from further back.
-            if (stop == 1 || !Rivers.Intersects([(above, 0, 1), (below, 1, 2), (path, 3, 1)])) break;
+            // A curve that would swing across another channel has to start from further back.
+            if (stop == 1 || !Rivers.Intersects([(above, 0, 1), (below, 1, 2), (path, joined.Count + 3, 1), .. joined]))
+                break;
             stop--;
         }
         side.Area = Stretch(side.Area, path.Count);

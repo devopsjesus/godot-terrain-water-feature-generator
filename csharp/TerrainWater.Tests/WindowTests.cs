@@ -110,6 +110,31 @@ public class WindowTests
     }
 
     [Fact]
+    public void Flow_turns_gradually_where_a_stream_joins()
+    {
+        var points = MeshPoints();
+        var map = Map(Synthetic.Ground(Nodes, Nodes, 2, (_, _) => 0), new double[points.Length], points,
+        [
+            Stream(new(240, 240), new(480, 240), _ => -.3, 12),
+            Stream(new(0, 240), new(240, 240), _ => -.3, 10, downstream: 0),
+            Stream(new(240, 0), new(240, 240), _ => -.3, 8, downstream: 0), // joins at a right angle
+        ]);
+
+        var window = GameWindow.Cut(map, new SeededRandom(1), 96, Feature.Junction, roughness: 0);
+
+        var water = Vertices(window).ToDictionary(v => (X: v[0], Y: v[2]));
+        foreach (var (at, v) in water)
+            foreach (var next in new[] { (at.X + 1, at.Y), (at.X, at.Y + 1) })
+                if (water.TryGetValue(next, out var w))
+                    Assert.True(v[3] * w[3] + v[4] * w[4] > Math.Cos(25 * Math.PI / 180) * Speed(v) * Speed(w),
+                        $"flow snaps round at {at}");
+        var upstream = water[((float)Math.Round(240 - window.Origin.X), (float)Math.Round(215 - window.Origin.Y))];
+        Assert.True(upstream[4] > .95f, "the stream still runs down its own channel");
+
+        static double Speed(float[] v) => Math.Sqrt(v[3] * v[3] + v[4] * v[4]);
+    }
+
+    [Fact]
     public void A_junction_window_frames_the_junction()
     {
         var points = MeshPoints();

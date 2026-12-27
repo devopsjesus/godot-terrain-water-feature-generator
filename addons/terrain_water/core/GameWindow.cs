@@ -429,9 +429,8 @@ public sealed class GameWindow
             return x.Select((v, i) => new Point(v, y[i]) * (1 / Math.Max(Math.Sqrt(v * v + y[i] * y[i]), 1e-9)));
         }).ToArray();
         var index = new PointIndex(xy);
-        var vertices = new List<float>();
-        var number = new int[side * side];
-        Array.Fill(number, -1);
+        var current = new Point[side * side];
+        var speed = new double[side * side];
         for (var i = 0; i < covered.Length; i++)
         {
             if (!covered[i]) continue;
@@ -439,6 +438,18 @@ public sealed class GameWindow
             var flow = flows[index.Nearest(at).Index];
             if (outlet is { } toward && lake[(int)(at.Y / SpacingM) * ground.Cols + (int)(at.X / SpacingM)])
                 flow = (toward - at) * (LakeDrift / Math.Max((toward - at).Length, 1e-9));
+            (current[i], speed[i]) = (flow, flow.Length);
+        }
+        Mix(current, speed, covered, side);
+
+        var vertices = new List<float>();
+        var number = new int[side * side];
+        Array.Fill(number, -1);
+        for (var i = 0; i < covered.Length; i++)
+        {
+            if (!covered[i]) continue;
+            var at = new Point(i % side * 2 * SpacingM, i / side * 2 * SpacingM);
+            var flow = current[i] * (speed[i] / Math.Max(current[i].Length, 1e-9));
             number[i] = vertices.Count / 5;
             vertices.AddRange([(float)at.X, (float)stage[i], (float)at.Y, (float)flow.X, (float)flow.Y]);
         }
@@ -453,5 +464,36 @@ public sealed class GameWindow
                 if (a >= 0 && e >= 0 && d >= 0) indices.AddRange([a, e, d]);
             }
         return ([.. vertices], [.. indices]);
+    }
+
+    /// <summary>
+    /// Where currents meet they turn into one another over a few metres, not along a line: each pass averages
+    /// every wet cell's heading and speed with those of its wet neighbours.
+    /// </summary>
+    private static void Mix(Point[] current, double[] speed, bool[] wet, int side)
+    {
+        const int passes = 40; // spreads a change over about 4 m
+        var cells = Enumerable.Range(0, wet.Length).Where(i => wet[i]).ToArray();
+        Point[] heading = (Point[])current.Clone(), nextHeading = (Point[])current.Clone();
+        double[] pace = (double[])speed.Clone(), nextPace = (double[])speed.Clone();
+        for (var pass = 0; pass < passes; pass++)
+        {
+            foreach (var i in cells)
+            {
+                var (sum, total, count) = (heading[i], pace[i], 1);
+                void Add(int j, bool inside)
+                {
+                    if (inside && wet[j]) (sum, total, count) = (sum + heading[j], total + pace[j], count + 1);
+                }
+                Add(i - 1, i % side > 0);
+                Add(i + 1, i % side < side - 1);
+                Add(i - side, i >= side);
+                Add(i + side, i < wet.Length - side);
+                (nextHeading[i], nextPace[i]) = (sum * (1.0 / count), total / count);
+            }
+            (heading, nextHeading, pace, nextPace) = (nextHeading, heading, nextPace, pace);
+        }
+        heading.CopyTo(current, 0);
+        pace.CopyTo(speed, 0);
     }
 }

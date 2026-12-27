@@ -68,7 +68,8 @@ choose new ones. Both download USGS data, cached under `generated/references`;
   junctions. High banks erode less, so valley walls confine the bends, and steep
   streams keep their line.
 - **Junctions:** the main river is rounded through each one to the minimum bend
-  radius, and side streams curve in to meet it.
+  radius, side streams swing in to meet it pointing downstream, and the water's
+  flow direction blends over a few metres.
 - **Lake:** a landslide blocks a river where the valley sides stand highest.
   Water then finds the lowest way over the debris.
 - **Game square:** a few hundred metres are cut out around a river, junction or

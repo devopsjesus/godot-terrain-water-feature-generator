@@ -101,6 +101,9 @@ public class BendsTests
         Assert.Equal(reaches[2].Xy[0], reaches[0].Xy[^1]);
         Assert.Equal(reaches[2].Xy[0], reaches[1].Xy[^1]);
         Assert.Equal(new Point(60, 340), reaches[1].Xy[0]);
+        Point arriving = reaches[1].Xy[^1] - reaches[1].Xy[^2], onward = reaches[2].Xy[1] - reaches[2].Xy[0];
+        Assert.True((arriving.X * onward.X + arriving.Y * onward.Y) / (arriving.Length * onward.Length) > .6,
+            "the side stream joins pointing downstream");
         // The side stream comes from inside the corner, and must not end up across the river.
         Assert.False(Rivers.Intersects(
             [(reaches[0].Xy, 0, 9), (reaches[1].Xy, 1, 9), (reaches[2].Xy, 9, 3)]));
