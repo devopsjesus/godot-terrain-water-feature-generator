@@ -63,6 +63,50 @@ public class BendsTests
     }
 
     [Fact]
+    public void Corners_are_rounded_through_junctions_and_side_streams_still_meet()
+    {
+        // The trunk runs east into a junction and leaves it northward; a side stream joins from the west.
+        static Reach Channel(Point from, Point to, double area, int downstream) => new()
+        {
+            Xy = Enumerable.Range(0, 51).Select(i => from + (to - from) * (i / 50.0)).ToList(),
+            Area = Enumerable.Repeat(area, 51).ToArray(), Downstream = downstream,
+        };
+        var junction = new Point(200, 200);
+        var reaches = new[]
+        {
+            Channel(new(0, 200), junction, 20e6, 2),
+            Channel(new(60, 340), junction, 1e6, 2),
+            Channel(junction, new(200, 400), 21e6, -1),
+            // Flows into a lake whose outflow is the trunk below, without reaching it.
+            Channel(new(400, 0), new(350, 50), 1e6, 2),
+        };
+        reaches[3].EndLake = 0;
+
+        Bends.RoundJunctions(reaches, .5);
+
+        Assert.Equal(new Point(350, 50), reaches[3].Xy[^1]);
+
+        var trunk = reaches[0].Xy.Concat(reaches[2].Xy.Skip(1)).ToList();
+        var radius = Bends.MinimumRadiusWidths * Rivers.ChannelSize(20e6, .5).Width;
+        for (var i = 1; i + 1 < trunk.Count; i++)
+        {
+            Point before = trunk[i] - trunk[i - 1], after = trunk[i + 1] - trunk[i];
+            var turn = Math.Acos(Math.Clamp(
+                (before.X * after.X + before.Y * after.Y) / (before.Length * after.Length), -1, 1));
+            Assert.True(turn * radius * .95 <= (before.Length + after.Length) / 2, $"corner at point {i}");
+        }
+        Assert.Equal(new Point(0, 200), trunk[0]);
+        Assert.Equal(new Point(200, 400), trunk[^1]);
+        Assert.True(Point.Distance(reaches[2].Xy[0], junction) > 1, "the junction moved off the corner");
+        Assert.Equal(reaches[2].Xy[0], reaches[0].Xy[^1]);
+        Assert.Equal(reaches[2].Xy[0], reaches[1].Xy[^1]);
+        Assert.Equal(new Point(60, 340), reaches[1].Xy[0]);
+        // The side stream comes from inside the corner, and must not end up across the river.
+        Assert.False(Rivers.Intersects(
+            [(reaches[0].Xy, 0, 9), (reaches[1].Xy, 1, 9), (reaches[2].Xy, 9, 3)]));
+    }
+
+    [Fact]
     public void Bends_do_not_grow_into_a_neighbouring_channel()
     {
         var ground = Synthetic.Ground(501, 801, Spacing, OpenFloor);

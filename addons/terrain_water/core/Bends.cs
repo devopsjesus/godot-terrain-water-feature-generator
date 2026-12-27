@@ -89,6 +89,114 @@ public static class Bends
         return total;
     }
 
+    /// <summary>
+    /// Rounds off the corners that the mesh leaves where reaches meet. The larger branch carries on through a
+    /// junction no tighter than the minimum radius, and each other stream stops where it now reaches it.
+    /// </summary>
+    public static void RoundJunctions(IReadOnlyList<Reach> reaches, double runoff)
+    {
+        double WidthOf(double area) => Rivers.ChannelSize(area, runoff).Width;
+        // A river into a lake names the outflow as downstream, but the two do not touch.
+        var donors = Enumerable.Range(0, reaches.Count)
+            .Where(i => reaches[i].Downstream >= 0 && reaches[i].EndLake < 0)
+            .ToLookup(i => reaches[i].Downstream);
+        var main = Enumerable.Range(0, reaches.Count)
+            .Select(i => donors[i].DefaultIfEmpty(-1).MaxBy(d => d < 0 ? 0 : reaches[d].Area[^1])).ToArray();
+        var courses = new List<List<int>>();
+        for (var i = 0; i < reaches.Count; i++)
+        {
+            if (reaches[i].Downstream >= 0 && main[reaches[i].Downstream] == i) continue;
+            var course = new List<int> { i };
+            while (main[course[0]] >= 0) course.Insert(0, main[course[0]]);
+            courses.Add(course);
+        }
+        // Area grows downstream, so every trunk is settled before the streams that join it.
+        foreach (var course in courses.Where(c => c.Count > 1).OrderByDescending(c => reaches[c[^1]].Area[^1]))
+        {
+            var path = new List<Point>(reaches[course[0]].Xy);
+            var area = new List<double>(reaches[course[0]].Area);
+            var joints = new List<int>();
+            foreach (var reach in course.Skip(1).Select(i => reaches[i]))
+            {
+                joints.Add(path.Count - 1);
+                path.AddRange(reach.Xy.Skip(1));
+                area.AddRange(reach.Area.Skip(1));
+            }
+            double Radius(int i) => MinimumRadiusWidths * WidthOf(area[i]);
+            var arc = Numeric.ArcLength(path);
+            bool NearJoint(int i, int joint) => Math.Abs(arc[i] - arc[joint]) <= 3 * Radius(joint);
+            EaseTightBends(path, Radius, i => joints.Any(joint => NearJoint(i, joint)));
+
+            var from = 0;
+            for (var k = 0; k < course.Count; k++)
+            {
+                var to = path.Count - 1;
+                if (k < joints.Count)
+                {
+                    var joint = joints[k];
+                    // Keep a few points in the reaches on either side of the junction.
+                    int low = from + 2, high = (k + 1 < joints.Count ? joints[k + 1] : path.Count - 1) - 2;
+                    var window = Enumerable.Range(0, path.Count)
+                        .Where(i => NearJoint(i, joint) && i >= low && i <= high).DefaultIfEmpty(joint).ToArray();
+                    to = -1;
+                    foreach (var side in donors[course[k + 1]].Where(i => i != course[k])
+                                 .OrderByDescending(i => reaches[i].Area[^1]))
+                        // The largest side stream settles where the junction is; any others join it there.
+                        to = Meet(reaches[side], path, window, to, WidthOf(area[joint]), WidthOf(reaches[side].Area[^1]));
+                    if (to < 0) to = joint;
+                }
+                var reach = reaches[course[k]];
+                var count = to - from + 1;
+                reach.Area = Stretch(reach.Area, count);
+                reach.Xy = path.GetRange(from, count);
+                from = to;
+            }
+        }
+    }
+
+    private static double[] Stretch(double[] values, int count) => count == values.Length
+        ? values
+        : Numeric.Interp(Numeric.Linspace(0, 1, count), Numeric.Linspace(0, 1, values.Length), values);
+
+    /// <summary>
+    /// Ends a side stream on the trunk, curving in from a short way off it. <paramref name="node"/> is the trunk
+    /// point to end on, or -1 to take the nearest; returns the point used.
+    /// </summary>
+    private static int Meet(Reach side, List<Point> trunk, int[] window, int node, double trunkWidth, double width)
+    {
+        int Nearest(Point p) => window.MinBy(i => Point.Distance(trunk[i], p));
+        var stop = 1;
+        while (stop < side.Xy.Count - 1
+               && Point.Distance(side.Xy[stop], trunk[Nearest(side.Xy[stop])]) > trunkWidth / 2 + 2 * width) stop++;
+        if (node < 0) node = Nearest(side.Xy[stop]);
+        var end = trunk[node];
+        var above = trunk.GetRange(window[0], Math.Max(node - window[0] + 1, 1));
+        var below = trunk.GetRange(node, Math.Max(window[^1] - node + 1, 1));
+        List<Point> path;
+        while (true)
+        {
+            path = side.Xy.GetRange(0, stop);
+            var last = path[^1];
+            var gap = Point.Distance(last, end);
+            // Leave along the stream's own heading, unless that points away from where it must go.
+            var heading = last - path[Math.Max(path.Count - 3, 0)];
+            var ahead = heading.X * (end - last).X + heading.Y * (end - last).Y > 0;
+            var control = ahead ? last + heading * (gap / 2 / heading.Length) : (last + end) * .5;
+            var steps = Math.Max(1, (int)Math.Ceiling(gap / Rivers.PointSpacingM));
+            path.AddRange(Enumerable.Range(1, steps).Select(i =>
+            {
+                var t = (double)i / steps;
+                return i == steps ? end : last * ((1 - t) * (1 - t)) + control * (2 * t * (1 - t)) + end * (t * t);
+            }));
+            // A curve that would swing across the trunk has to start from further back.
+            if (stop == 1 || !Rivers.Intersects([(above, 0, 1), (below, 1, 2), (path, 3, 1)])) break;
+            stop--;
+        }
+        side.Area = Stretch(side.Area, path.Count);
+        side.Xy = path;
+        return node;
+    }
+
     private static (Point Low, Point High) Box(IReadOnlyList<Point> path)
     {
         double minX = double.PositiveInfinity, minY = minX, maxX = double.NegativeInfinity, maxY = maxX;
@@ -203,7 +311,7 @@ public static class Bends
             if (path.Count > 25 + 4 * width / stepM) cutoffs += CutOff(path, 2 * width, stepM);
             path = Resample(path, stepM);
             if (step % 5 != 0 && step != steps) continue;
-            EaseTightBends(path, MinimumRadiusWidths * width);
+            EaseTightBends(path, _ => MinimumRadiusWidths * width);
             var candidate = new List<Point>(path);
             if (!valid(candidate)) break;
             accepted = (candidate, cutoffs);
@@ -249,8 +357,8 @@ public static class Bends
         return Enumerable.Range(0, at.Length).Select(i => new Point(newX[i], newY[i])).ToList();
     }
 
-    /// <summary>Relaxes points that turn tighter than a radius, keeping both ends where they are.</summary>
-    private static void EaseTightBends(List<Point> path, double radius)
+    /// <summary>Relaxes points that turn tighter than their radius, keeping both ends where they are.</summary>
+    private static void EaseTightBends(List<Point> path, Func<int, double> radius, Func<int, bool>? movable = null)
     {
         var n = path.Count;
         var tight = new bool[n];
@@ -263,10 +371,10 @@ public static class Bends
                 Point before = path[i] - path[i - 1], after = path[i + 1] - path[i];
                 double a = Math.Max(before.Length, 1e-9), b = Math.Max(after.Length, 1e-9);
                 var turn = Math.Acos(Math.Clamp((after.X * before.X + after.Y * before.Y) / (a * b), -1, 1));
-                if (turn * radius <= (a + b) / 2) continue;
+                if (turn * radius(i) <= (a + b) / 2) continue;
                 // Neighbours move too, so that a corner spreads out instead of shifting along.
-                for (var k = Math.Max(1, i - 1); k <= Math.Min(n - 2, i + 1); k++) tight[k] = true;
-                any = true;
+                for (var k = Math.Max(1, i - 1); k <= Math.Min(n - 2, i + 1); k++)
+                    if (movable?.Invoke(k) != false) tight[k] = any = true;
             }
             if (!any) break;
             var previous = path.ToArray();

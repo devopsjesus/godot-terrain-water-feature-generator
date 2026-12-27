@@ -159,11 +159,10 @@ public sealed class Landscape
             TerrainWater.Rivers.SetStages(reaches, ground, spacing, runoff, floor);
         }
         if (causes.MeanderWidths != 0)
-        {
             Bends.Add(reaches, ground, lake, spacing, runoff, causes.MeanderWidths, causes.ChannelRoughness, stream, cancel);
-            foreach (var reach in reaches) reach.Stage = reach.StartLake >= 0 ? [dam!.Level] : null;
-            TerrainWater.Rivers.SetStages(reaches, ground, spacing, runoff, floor);
-        }
+        Bends.RoundJunctions(reaches, runoff);
+        foreach (var reach in reaches) reach.Stage = reach.StartLake >= 0 ? [dam!.Level] : null;
+        TerrainWater.Rivers.SetStages(reaches, ground, spacing, runoff, floor);
 
         var widths = reaches.Select(r => TerrainWater.Rivers.ChannelWidths(r, runoff)).ToArray();
         var (carved, water) = TerrainWater.Rivers.CutChannels(
