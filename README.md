@@ -69,7 +69,8 @@ choose new ones. Both download USGS data, cached under `generated/references`;
   streams keep their line.
 - **Junctions:** the main river is rounded through each one to the minimum bend
   radius, side streams swing in to meet it pointing downstream, and the water's
-  flow direction blends over a few metres.
+  flow direction blends over a few metres. The bed is scoured deeper below,
+  more so for a wider angle and a larger side stream.
 - **Lake:** a landslide blocks a river where the valley sides stand highest.
   Water then finds the lowest way over the debris.
 - **Game square:** a few hundred metres are cut out around a river, junction or

@@ -165,6 +165,7 @@ public sealed class Landscape
         TerrainWater.Rivers.SetStages(reaches, ground, spacing, runoff, floor);
 
         var widths = reaches.Select(r => TerrainWater.Rivers.ChannelWidths(r, runoff)).ToArray();
+        TerrainWater.Rivers.Scour(reaches, widths.Select(w => w.Depth).ToArray(), runoff);
         var (carved, water) = TerrainWater.Rivers.CutChannels(
             reaches.SelectMany(r => r.Xy).ToArray(), reaches.SelectMany(r => r.Stage!).ToArray(),
             widths.SelectMany(w => w.Width).ToArray(), widths.SelectMany(w => w.Depth).ToArray(), ground, spacing);

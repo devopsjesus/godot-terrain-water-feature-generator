@@ -152,6 +152,62 @@ public static class Rivers
         }
     }
 
+    /// <summary>
+    /// Deepens the bed where streams collide and stir it up. In field measurements the depth of the pool,
+    /// over the mean depth of the two incoming channels, is 1.29 + 0.037 times the angle between them in
+    /// degrees (Klaassen and Vermeer, 1988, large braided rivers, so an approximation for small streams).
+    /// It fades out here for a stream much smaller than the one it joins.
+    /// </summary>
+    /// <param name="depths">Depth along each reach; deepened in place.</param>
+    public static void Scour(IReadOnlyList<Reach> reaches, IReadOnlyList<double[]> depths, double runoff)
+    {
+        // A river into a lake names the outflow as downstream, but the two do not touch.
+        var junctions = Enumerable.Range(0, reaches.Count)
+            .Where(i => reaches[i].Downstream >= 0 && reaches[i].EndLake < 0)
+            .GroupBy(i => reaches[i].Downstream);
+        foreach (var junction in junctions.Where(j => j.Count() > 1))
+        {
+            var below = reaches[junction.Key];
+            var node = below.Xy[0];
+            var (width, depth) = ChannelSize(below.Area[0], runoff);
+
+            // The direction a stream is heading as it arrives, taken over its last few widths.
+            Point Arriving(Reach reach)
+            {
+                var back = 3 * ChannelSize(reach.Area[^1], runoff).Width;
+                var from = reach.Xy.Count - 1;
+                while (from > 0 && Point.Distance(reach.Xy[from], node) < back) from--;
+                var heading = node - reach.Xy[from];
+                return heading * (1 / Math.Max(heading.Length, 1e-9));
+            }
+
+            var main = junction.MaxBy(i => reaches[i].Area[^1]);
+            double extra = 0;
+            foreach (var side in junction.Where(i => i != main))
+            {
+                Point a = Arriving(reaches[main]), b = Arriving(reaches[side]);
+                var degrees = Math.Min(Math.Acos(Math.Clamp(a.X * b.X + a.Y * b.Y, -1, 1)) * 180 / Math.PI, 90);
+                // A parabolic channel's mean depth is two thirds of its greatest.
+                var incoming = (ChannelSize(reaches[main].Area[^1], runoff).Depth
+                    + ChannelSize(reaches[side].Area[^1], runoff).Depth) / 3;
+                var share = Math.Min(1, 2 * reaches[side].Area[^1] / reaches[main].Area[^1]);
+                extra = Math.Max(extra, (incoming * (1.29 + .037 * degrees) - depth) * share);
+            }
+            if (extra <= 0) continue;
+
+            var onward = 1;
+            while (onward < below.Xy.Count - 1 && Point.Distance(below.Xy[onward], node) < 2 * width) onward++;
+            var toward = below.Xy[onward] - node;
+            var centre = node + toward * (width / 2 / Math.Max(toward.Length, 1e-9));
+            foreach (var i in junction.Append(junction.Key))
+                for (var k = 0; k < depths[i].Length; k++)
+                {
+                    var away = Point.Distance(reaches[i].Xy[k], centre) / width;
+                    if (away < 2.5) depths[i][k] += extra * Math.Exp(-away * away);
+                }
+        }
+    }
+
     /// <summary>Each river leaving the map as reach indices from headwater to outlet, largest first.</summary>
     public static List<List<int>> Stems(IReadOnlyList<Reach> reaches)
     {
