@@ -37,6 +37,11 @@ public sealed class GameWindow
     /// <summary>Five values per vertex: x, water level, y, and the flow direction along x and y.</summary>
     public required float[] WaterVertices { get; init; }
     public required int[] WaterIndices { get; init; }
+    /// <summary>
+    /// The width of the channel nearest each one-metre cell, measured to its banks, <see cref="SizeM"/> a side,
+    /// row by row along y; for shading banks.
+    /// </summary>
+    public required float[] CellChannelWidths { get; init; }
 
     /// <summary>
     /// The water in each one-metre cell, <see cref="SizeM"/> a side, row by row along y. A cell is wet where the
@@ -353,7 +358,7 @@ public sealed class GameWindow
                     Depth = keep.Select(i => channel.Depth[i]).ToArray(),
                 });
         }
-        var (ground, level, beyond) = FineGround(smooth, local, roughness, random.Stream("texture"), reach, stage);
+        var (ground, level, beyond, width) = FineGround(smooth, local, roughness, random.Stream("texture"), reach, stage);
 
         // The low end of the ground beside the water. With a lake the slide stands far above the ground below
         // it, so all the dry ground counts.
@@ -370,21 +375,26 @@ public sealed class GameWindow
         }
         Point? outlet = hasLake ? map.DamAt!.Value - origin : null;
         var (vertices, indices) = WaterMesh(ground, level, local, inLake, outlet);
+        var channelWidths = new float[size * size];
+        for (var row = 0; row < size; row++)
+            for (var col = 0; col < size; col++)
+                channelWidths[row * size + col] = (float)width[(2 * row + 1) * side + 2 * col + 1];
         return new GameWindow
         {
             SizeM = size, Origin = origin, Heights = ground.Data.Select(v => (float)v).ToArray(),
             FloodplainHeight = (float)(low - lowest), LakeLevel = hasLake ? (float)(stage - lowest) : null,
-            WaterVertices = vertices, WaterIndices = indices,
+            WaterVertices = vertices, WaterIndices = indices, CellChannelWidths = channelWidths,
         };
     }
 
     /// <summary>Roughens the ground, cuts its channels and fills the lake.</summary>
-    private static (Grid Ground, Grid Level, double[] Beyond) FineGround(Grid smooth, IReadOnlyList<Channel> channels,
-        double roughness, IRandomStream random, bool[] lake, double stage)
+    private static (Grid Ground, Grid Level, double[] Beyond, double[] Width) FineGround(Grid smooth,
+        IReadOnlyList<Channel> channels, double roughness, IRandomStream random, bool[] lake, double stage)
     {
         var side = smooth.Rows;
         var beyond = new double[side * side];
         var bankStage = new double[side * side];
+        var bankWidth = new double[side * side];
         Array.Fill(beyond, double.PositiveInfinity);
         foreach (var channel in channels)
         {
@@ -396,7 +406,8 @@ public sealed class GameWindow
                     var (nearest, distance) = index.Nearest(new(col * SpacingM, row * SpacingM));
                     var outside = distance - channel.Width[nearest] / 2;
                     var i = row * side + col;
-                    if (outside < beyond[i]) (beyond[i], bankStage[i]) = (outside, channel.Stage[nearest]);
+                    if (outside < beyond[i])
+                        (beyond[i], bankStage[i], bankWidth[i]) = (outside, channel.Stage[nearest], channel.Width[nearest]);
                 }
             });
         }
@@ -447,7 +458,7 @@ public sealed class GameWindow
             if (lake[i] && ground.Data[i] < stage) water.Data[i] = Math.Max(water.Data[i], stage);
             if (!(water.Data[i] > ground.Data[i])) water.Data[i] = ground.Data[i];
         }
-        return (ground, water, beyond);
+        return (ground, water, beyond, bankWidth);
     }
 
     /// <summary>Catmull-Rom interpolation of a lattice of random values.</summary>

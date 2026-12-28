@@ -89,6 +89,7 @@ public class WindowTests
         var bed = window.Heights[(2 * (middle / window.SizeM) + 1) * side + 65];
         Assert.InRange(levels[middle] - bed, .7f, .9f);
         Assert.True(float.IsNaN(levels[column[0]]));
+        Assert.All(wet, i => Assert.Equal(10, window.CellChannelWidths[i], 3));
 
         var (raised, _) = window.WaterCells(window.Heights.Select(h => h + 2).ToArray());
         Assert.All(raised, level => Assert.True(float.IsNaN(level)));
