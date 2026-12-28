@@ -96,15 +96,18 @@ public class WindowTests
     }
 
     /// <summary>A lake at 3 m around a river, held by a slide at x = 320.</summary>
-    private static Landscape Dammed(Func<double, double, bool> sill, double width = 10, double depth = .8)
+    private static Landscape Dammed(Func<double, double, bool> sill, double width = 10, double depth = .8,
+        double? lakeBed = null)
     {
         static bool Across(double y) => Math.Abs(y - 240) < 40;
         static bool Water(double x, double y) => Across(y) && x > 240 && x < 312;
-        var ground = Synthetic.Ground(Nodes, Nodes, 2, (x, y) =>
-            Across(y) && x >= 312 && x <= 328 ? 6 : sill(x, y) ? 2.98 : Water(x, y) ? .004 * x - 2 : .004 * x);
+        double Bed(double x, double y) =>
+            Across(y) && x >= 312 && x <= 328 ? 6 : sill(x, y) ? 2.98 :
+            Water(x, y) ? lakeBed ?? .004 * x - 2 : lakeBed.HasValue ? 3.2 : .004 * x;
+        var ground = Synthetic.Ground(Nodes, Nodes, 2, Bed);
         var lake = Enumerable.Range(0, Nodes * Nodes).Select(i => Water(i % Nodes * 2, i / Nodes * 2)).ToArray();
         var points = MeshPoints();
-        return Map(ground, points.Select(p => 40 + .004 * p.X).ToArray(), points,
+        return Map(ground, points.Select(p => 40 + (lakeBed.HasValue ? Bed(p.X, p.Y) : .004 * p.X)).ToArray(), points,
             [Stream(new(0, 240), new(248, 240), _ => 3, width, depth, endLake: 0)], lake, 3, new(320, 240));
     }
 
@@ -121,17 +124,45 @@ public class WindowTests
         Assert.InRange(Height(window, 320, 240) - surface, 2.9f, 3.1f); // the slide stands in the valley
     }
 
-    [Fact]
-    public void An_inflow_runs_into_the_lake_without_a_sill()
+    [Theory]
+    [InlineData(0)]
+    [InlineData(3)]
+    public void An_inflow_runs_into_the_lake_without_a_sill(double minimumLakeDepthM)
     {
         // Ground just under the lake's surface, right where the river stops.
         var map = Dammed((x, y) => Math.Abs(y - 240) < 40 && x >= 248 && x <= 256, width: 6, depth: .5);
 
-        var window = GameWindow.Cut(map, new SeededRandom(1), 160, Feature.Lake, roughness: 0);
+        var window = GameWindow.Cut(map, new SeededRandom(1), 160, Feature.Lake, roughness: 0,
+            minimumLakeDepthM: minimumLakeDepthM);
 
         var surface = Vertices(window).Select(v => v[1]).Order().ElementAt(window.WaterVertices.Length / 10);
         for (var x = 240.0; x < 260; x += .5)
             Assert.True(surface - Height(window, x, 240) > .3f, $"shallow at x = {x}");
+    }
+
+    [Fact]
+    public void A_shallow_lake_can_have_a_deep_interior_without_changing_its_shore()
+    {
+        var map = Dammed((_, _) => false, lakeBed: 2.7);
+        var natural = GameWindow.Cut(map, new SeededRandom(1), 160, Feature.Lake, roughness: 0);
+        var deep = GameWindow.Cut(map, new SeededRandom(1), 160, Feature.Lake, roughness: 0,
+            minimumLakeDepthM: 3);
+
+        Assert.Equal(natural.Origin, deep.Origin);
+        Assert.InRange(natural.LakeLevel!.Value - Height(natural, 285, 240), 0, 1.2f);
+        Assert.InRange(deep.LakeLevel!.Value - Height(deep, 285, 240), 2.99f, 3.01f);
+        Assert.InRange(natural.LakeLevel.Value - Height(natural, 285, 202), .01f, .4f);
+        Assert.Equal(natural.LakeLevel.Value - Height(natural, 285, 202),
+            deep.LakeLevel.Value - Height(deep, 285, 202), 3);
+    }
+
+    [Theory]
+    [InlineData(-1)]
+    [InlineData(double.NaN)]
+    public void Invalid_lake_depth_is_rejected(double depth)
+    {
+        Assert.Throws<ArgumentOutOfRangeException>(() =>
+            GameWindow.Cut(Plain(), new SeededRandom(1), minimumLakeDepthM: depth));
     }
 
     [Fact]

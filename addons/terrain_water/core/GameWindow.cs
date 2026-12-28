@@ -276,10 +276,15 @@ public sealed class GameWindow
     /// Whether a square will do, for instance because a game can be played on it. Squares are offered from the
     /// best framing down.
     /// </param>
+    /// <param name="minimumLakeDepthM">
+    /// Minimum depth in a sufficiently broad lake interior. Zero keeps the natural bed.
+    /// </param>
     public static GameWindow Cut(Landscape map, IRandomSource random, int size = 320, Feature feature = Feature.River,
-        double roughness = 1, Func<GameWindow, bool>? accept = null)
+        double roughness = 1, Func<GameWindow, bool>? accept = null, double minimumLakeDepthM = 0)
     {
         if (size <= 0 || size % 32 != 0) throw new ArgumentException("Size must be a positive multiple of 32 m.");
+        if (!double.IsFinite(minimumLakeDepthM) || minimumLakeDepthM < 0)
+            throw new ArgumentOutOfRangeException(nameof(minimumLakeDepthM));
         var channels = map.Rivers.Select(Densify).ToArray();
         var tried = new List<Point>();
         foreach (var origin in RankOrigins(channels, map.Ground, Landscape.MapSpacingM, map.Lake, size, feature))
@@ -287,7 +292,7 @@ public sealed class GameWindow
             // Squares that nearly overlap would fail alike.
             if (tried.Any(other => Point.Distance(other, origin) < size / 4.0)) continue;
             tried.Add(origin);
-            var window = CutAt(map, random, channels, origin, size, roughness);
+            var window = CutAt(map, random, channels, origin, size, roughness, minimumLakeDepthM);
             if (accept == null || accept(window)) return window;
             if (tried.Count == MostTries) break;
         }
@@ -297,7 +302,7 @@ public sealed class GameWindow
     }
 
     private static GameWindow CutAt(Landscape map, IRandomSource random, Channel[] channels, Point origin, int size,
-        double roughness)
+        double roughness, double minimumLakeDepthM)
     {
         const double spacing = Landscape.MapSpacingM;
         var side = (int)(size / SpacingM) + 1;
@@ -359,6 +364,7 @@ public sealed class GameWindow
                 });
         }
         var (ground, level, beyond, width) = FineGround(smooth, local, roughness, random.Stream("texture"), reach, stage);
+        if (hasLake && minimumLakeDepthM > 0) DeepenLake(ground, reach, stage, minimumLakeDepthM);
 
         // The low end of the ground beside the water. With a lake the slide stands far above the ground below
         // it, so all the dry ground counts.
@@ -385,6 +391,21 @@ public sealed class GameWindow
             FloodplainHeight = (float)(low - lowest), LakeLevel = hasLake ? (float)(stage - lowest) : null,
             WaterVertices = vertices, WaterIndices = indices, CellChannelWidths = channelWidths,
         };
+    }
+
+    private static void DeepenLake(Grid ground, bool[] reach, double stage, double depth)
+    {
+        var dry = new bool[ground.Data.Length];
+        for (var i = 0; i < dry.Length; i++) dry[i] = !reach[i] || ground.Data[i] >= stage;
+        var shore = Numeric.DistanceTo(dry, ground.Rows, ground.Cols);
+        const double shoreWidthM = 12;
+        for (var i = 0; i < dry.Length; i++)
+        {
+            if (dry[i]) continue;
+            var t = Math.Clamp(shore[i] * SpacingM / shoreWidthM, 0, 1);
+            var basin = depth * t * t * (3 - 2 * t);
+            ground.Data[i] = Math.Min(ground.Data[i], stage - basin);
+        }
     }
 
     /// <summary>Roughens the ground, cuts its channels and fills the lake.</summary>

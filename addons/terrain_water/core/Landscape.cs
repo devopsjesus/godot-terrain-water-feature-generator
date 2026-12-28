@@ -34,21 +34,23 @@ public sealed class Landscape
 
     /// <summary>Erodes a world from its causes and cuts one map from it.</summary>
     public static Landscape Generate(IRandomSource random, Causes causes, CancellationToken cancel = default,
-        IProgress<double>? progress = null)
+        IProgress<double>? progress = null, double minimumWindowReliefM = 50)
     {
+        ValidateRelief(minimumWindowReliefM);
         var start = Erosion.Prepare(random, causes);
         var mesh = Mesh.Build(start.Points, causes);
         var (bedrock, area) = Erosion.Evolve(mesh, start.Ground, start.Rock, causes, cancel, progress);
-        return Build(random, causes, mesh, bedrock, area, cancel);
+        return Build(random, causes, mesh, bedrock, area, cancel, minimumWindowReliefM);
     }
 
     /// <summary>Fills valleys, chooses where to cut the map and adds its water.</summary>
     public static Landscape Build(IRandomSource random, Causes causes, Mesh mesh, double[] bedrock, double[] bedrockArea,
-        CancellationToken cancel = default)
+        CancellationToken cancel = default, double minimumWindowReliefM = 50)
     {
+        ValidateRelief(minimumWindowReliefM);
         var (ground, area) = Erosion.Deposit(mesh, bedrock, bedrockArea, causes);
         var paths = TerrainWater.Rivers.Chains(Erosion.Drainage(mesh, ground).Receiver, area, causes.StreamAreaM2);
-        var (origin, site) = ChooseWindow(random, causes, mesh, ground, area, paths, cancel);
+        var (origin, site) = ChooseWindow(random, causes, mesh, ground, area, paths, cancel, minimumWindowReliefM);
         var surface = Crop(mesh, ground, causes, MapSpacingM, origin, MapSizeM);
         return AddWater(random, causes, mesh, ground, paths, area, surface, origin, site, cancel);
     }
@@ -77,7 +79,7 @@ public sealed class Landscape
     /// relief. Without a usable dam site the central square is taken.
     /// </summary>
     private static (Point Origin, (Point At, double Height)? Site) ChooseWindow(IRandomSource random, Causes causes,
-        Mesh mesh, double[] ground, double[] area, List<int[]> paths, CancellationToken cancel)
+        Mesh mesh, double[] ground, double[] area, List<int[]> paths, CancellationToken cancel, double minimumWindowReliefM)
     {
         var centre = (causes.DomainSizeM - MapSizeM) / 2;
         var central = new Point(centre, centre);
@@ -124,7 +126,7 @@ public sealed class Landscape
             var position = dam.Center - new Point(column * spacing, row * spacing);
             if (Math.Min(position.X, position.Y) < 500 || Math.Max(position.X, position.Y) > MapSizeM - 500) return false;
             var relief = Numeric.Percentile(square, 95) - Numeric.Percentile(square, 5);
-            return relief is >= 50 and <= 300;
+            return relief >= minimumWindowReliefM && relief <= 300;
         }
 
         var found = Lakes.Build(reaches, region, spacing, causes.LandslideDamHeightM, random.Stream("dam-search"),
@@ -133,6 +135,12 @@ public sealed class Landscape
         var (firstCol, firstRow) = Window(found);
         var first = new Point(firstCol * spacing, firstRow * spacing);
         return (corner + first, (found.Center - first, found.Height));
+    }
+
+    private static void ValidateRelief(double minimumWindowReliefM)
+    {
+        if (!double.IsFinite(minimumWindowReliefM) || minimumWindowReliefM < 0 || minimumWindowReliefM > 300)
+            throw new ArgumentOutOfRangeException(nameof(minimumWindowReliefM));
     }
 
     /// <summary>Puts rivers, and if a site allows a dammed lake, on a square of the eroded ground.</summary>

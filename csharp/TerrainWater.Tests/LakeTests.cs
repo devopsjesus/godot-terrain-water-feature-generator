@@ -4,6 +4,29 @@ public class LakeTests
 {
     private const double Runoff = .5;
 
+    [Theory]
+    [InlineData(10)]
+    [InlineData(17)]
+    public void Gentle_country_can_have_a_lake_with_an_inflow_and_outlet(int seed)
+    {
+        var causes = Causes.Quick with { UpliftMPerYear = .0001, InheritedReliefM = 30 };
+        var random = new SeededRandom(seed);
+
+        var landscape = Landscape.Generate(random, causes, minimumWindowReliefM: 0);
+        var window = GameWindow.Cut(landscape, random, 320, Feature.Lake);
+
+        Assert.NotNull(window.LakeLevel);
+        Assert.Contains(landscape.Rivers, river => river.EndLake >= 0);
+        Assert.Contains(landscape.Rivers, river => river.StartLake >= 0);
+    }
+
+    [Fact]
+    public void Invalid_window_relief_is_rejected_before_generation()
+    {
+        Assert.Throws<ArgumentOutOfRangeException>(() =>
+            Landscape.Generate(new SeededRandom(1), Causes.Quick, minimumWindowReliefM: double.NaN));
+    }
+
     /// <summary>A straight V-shaped valley falling toward +x, with one river.</summary>
     private static (Grid Ground, List<Reach> Reaches) Valley(double spacing, int nodes)
     {

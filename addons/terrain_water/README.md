@@ -73,6 +73,13 @@ var window = GameWindow.Cut(map, random, size: 320, Feature.River,
 `window.WaterCells()` gives each one-metre cell's water level and flow,
 `window.CellChannelWidths` the width of its nearest channel, and
 `TerrainWaterMap.WaterMesh(window)` builds the sheet for your own material.
+`GameWindow.Cut` also accepts `minimumLakeDepthM` to deepen broad lake interiors,
+with a gradual shallow shore. It defaults to zero, leaving the natural bed.
+
+The four-kilometre landscape normally requires at least 50 metres of relief
+when choosing a lake. Games using gentler terrain can call `Landscape.Generate`
+with `minimumWindowReliefM: 0` to remove that minimum; the maximum remains
+300 metres. This changes lake-site selection, not the terrain's causes.
 
 ## Limits
 

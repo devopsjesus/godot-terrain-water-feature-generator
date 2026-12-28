@@ -47,7 +47,7 @@ public static class Lakes
         }
         var attempts = new List<(double Slide, Point? At)>();
         if (site is { } known) attempts.Add((known.Height, known.At));
-        foreach (var slide in new[] { height, height * 2 / 3, height / 2 }) attempts.Add((slide, null));
+        foreach (var slide in new[] { height, height * 2 / 3, height / 2, height / 3, height / 5 }) attempts.Add((slide, null));
         foreach (var (slide, at) in attempts)
             foreach (var stem in Rivers.Stems(reaches))
             {
