@@ -163,22 +163,29 @@ public static class Erosion
                 }
             }
 
-            for (var node = 0; node < count; node++)
+            var size = Math.Max(2000, count / (8 * Environment.ProcessorCount));
+            var chunks = (count + size - 1) / size;
+            void Receivers(int first, int end)
             {
-                _receiver[node] = node;
-                _reach[node] = 1;
-                if (mesh.Outlet[node]) continue;
-                double steepest = 0;
-                for (var k = mesh.Start[node]; k < mesh.Start[node + 1]; k++)
+                for (var node = first; node < end; node++)
                 {
-                    var other = mesh.Neighbor[k];
-                    var slope = (_filled[node] - _filled[other]) / mesh.Distance[k];
-                    if (slope <= steepest) continue;
-                    steepest = slope;
-                    _receiver[node] = other;
-                    _reach[node] = mesh.Distance[k];
+                    _receiver[node] = node;
+                    _reach[node] = 1;
+                    if (mesh.Outlet[node]) continue;
+                    double steepest = 0;
+                    for (var k = mesh.Start[node]; k < mesh.Start[node + 1]; k++)
+                    {
+                        var other = mesh.Neighbor[k];
+                        var slope = (_filled[node] - _filled[other]) / mesh.Distance[k];
+                        if (slope <= steepest) continue;
+                        steepest = slope;
+                        _receiver[node] = other;
+                        _reach[node] = mesh.Distance[k];
+                    }
                 }
             }
+            if (chunks <= 1 || Environment.ProcessorCount == 1) Receivers(0, count);
+            else Parallel.For(0, chunks, chunk => Receivers(chunk * size, Math.Min((chunk + 1) * size, count)));
 
             var area = (double[])mesh.CellArea.Clone();
             for (var i = ordered - 1; i >= 0; i--)
@@ -208,6 +215,8 @@ public static class Erosion
         public int Count { get; private set; }
         public double TopKey => _keys[0];
 
+        // Heap operations dominate priority flooding.
+        [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
         public void Push(double key, int node)
         {
             var i = Count++;
@@ -221,6 +230,7 @@ public static class Erosion
             (_keys[i], _nodes[i]) = (key, node);
         }
 
+        [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
         public int Pop()
         {
             var top = _nodes[0];

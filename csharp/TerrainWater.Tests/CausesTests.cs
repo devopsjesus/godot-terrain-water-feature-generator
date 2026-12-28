@@ -33,4 +33,37 @@ public class CausesTests
         Assert.Equal(first.Heights, second.Heights);
         Assert.Equal(first.WaterVertices, second.WaterVertices);
     }
+
+    [Theory]
+    [InlineData(10)]
+    [InlineData(5000)]
+    public void Drainage_follows_the_downhill_chain_and_accumulates_area(int count)
+    {
+        var start = new int[count + 1];
+        var neighbors = new List<int>();
+        for (var i = 0; i < count; i++)
+        {
+            if (i > 0) neighbors.Add(i - 1);
+            if (i + 1 < count) neighbors.Add(i + 1);
+            start[i + 1] = neighbors.Count;
+        }
+        var mesh = new Mesh
+        {
+            Points = Enumerable.Range(0, count).Select(i => new Point(i, 0)).ToArray(),
+            Outlet = Enumerable.Range(0, count).Select(i => i == 0).ToArray(),
+            Start = start, Neighbor = neighbors.ToArray(),
+            Distance = Enumerable.Repeat(1.0, neighbors.Count).ToArray(),
+            FaceOverDistance = Enumerable.Repeat(1.0, neighbors.Count).ToArray(),
+            CellArea = Enumerable.Repeat(1.0, count).ToArray(),
+        };
+        var ground = Enumerable.Range(0, count).Select(i => (double)i).ToArray();
+
+        var (receiver, area) = Erosion.Drainage(mesh, ground);
+
+        for (var i = 0; i < count; i++)
+        {
+            Assert.Equal(Math.Max(0, i - 1), receiver[i]);
+            Assert.Equal(count - i, area[i]);
+        }
+    }
 }

@@ -148,8 +148,10 @@ public sealed class GameWindow
         {
             var wet = Enumerable.Range(0, lake.Length).Where(i => lake[i]).ToArray();
             var every = (int)Math.Round(20 / spacing);
-            for (var row = wet.Min(i => i / ground.Cols); row <= wet.Max(i => i / ground.Cols); row += every)
-                for (var col = wet.Min(i => i % ground.Cols); col <= wet.Max(i => i % ground.Cols); col += every)
+            int top = wet.Min(i => i / ground.Cols), bottom = wet.Max(i => i / ground.Cols);
+            int left = wet.Min(i => i % ground.Cols), right = wet.Max(i => i % ground.Cols);
+            for (var row = top; row <= bottom; row += every)
+                for (var col = left; col <= right; col += every)
                     centers.Add(new(col * spacing, row * spacing));
         }
 
@@ -163,20 +165,26 @@ public sealed class GameWindow
                 Math.Round(Math.Clamp(center.Y - size / 2, 0, extent - size) / spacing) * spacing);
             int column = (int)(origin.X / spacing), firstRow = (int)(origin.Y / spacing);
             int flat = 0, wet = 0;
+            double lowest = double.PositiveInfinity, highest = double.NegativeInfinity;
             for (var r = 0; r < nodes; r++)
                 for (var c = 0; c < nodes; c++)
                 {
                     var cell = (firstRow + r) * ground.Cols + column + c;
-                    square[r * nodes + c] = ground.Data[cell];
+                    var height = square[r * nodes + c] = ground.Data[cell];
+                    lowest = Math.Min(lowest, height);
+                    highest = Math.Max(highest, height);
                     if (gentle[cell]) flat++;
                     if (lake[cell]) wet++;
                 }
             var share = wet / (double)square.Length;
             if (feature == Feature.Lake ? share is < .12 or > .45 : wet > 0) continue;
-            var relief = Numeric.Percentile(square, 98) - Numeric.Percentile(square, 2);
             // Room to build and walk, and hills that do not wall the map in.
             var score = .2 + flat / (double)square.Length;
-            score *= Math.Min(1, Math.Pow(35 / Math.Max(relief, 1), 2));
+            if (!(highest - lowest <= 35))
+            {
+                var relief = Numeric.Percentile(square, 98) - Numeric.Percentile(square, 2);
+                score *= Math.Min(1, Math.Pow(35 / Math.Max(relief, 1), 2));
+            }
             bool Inside(Point p, double margin = 0) => p.X >= origin.X + margin && p.Y >= origin.Y + margin &&
                 p.X <= origin.X + size - margin && p.Y <= origin.Y + size - margin;
             if (feature == Feature.Lake)
