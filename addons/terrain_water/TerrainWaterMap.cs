@@ -123,23 +123,28 @@ public partial class TerrainWaterMap : Node3D
     }
 
     /// <summary>The water surface. Vertex colour red and green hold the flow direction, from -1..1 as 0..1.</summary>
-    public ArrayMesh? GetWaterMesh()
+    public ArrayMesh? GetWaterMesh() => Window is { } window ? WaterMesh(window) : null;
+
+    /// <summary>A window's water sheet as <see cref="GetWaterMesh"/> gives it, for a game without this node.</summary>
+    public static ArrayMesh WaterMesh(GameWindow window)
     {
-        if (Window is not { } window) return null;
         var values = window.WaterVertices;
         var count = values.Length / 5;
         var vertices = new Vector3[count];
         var normals = new Vector3[count];
         var colors = new Color[count];
         var uvs = new Vector2[count];
+        var tangents = new float[count * 4];
         for (var i = 0; i < count; i++)
         {
             vertices[i] = new(values[5 * i], values[5 * i + 1], values[5 * i + 2]);
             normals[i] = Vector3.Up;
             colors[i] = new(values[5 * i + 3] * .5f + .5f, values[5 * i + 4] * .5f + .5f, 0);
             uvs[i] = new(vertices[i].X * .125f, vertices[i].Z * .125f);
+            tangents[4 * i] = 1; // for normal-mapped water shaders
+            tangents[4 * i + 3] = -1;
         }
-        return Surface(vertices, normals, colors, uvs, window.WaterIndices);
+        return Surface(vertices, normals, colors, uvs, window.WaterIndices, tangents);
     }
 
     private void Show(GameWindow window)
@@ -228,7 +233,8 @@ public partial class TerrainWaterMap : Node3D
         return body;
     }
 
-    private static ArrayMesh Surface(Vector3[] vertices, Vector3[] normals, Color[] colors, Vector2[]? uvs, int[] indices)
+    private static ArrayMesh Surface(Vector3[] vertices, Vector3[] normals, Color[] colors, Vector2[]? uvs, int[] indices,
+        float[]? tangents = null)
     {
         using var arrays = new Godot.Collections.Array();
         arrays.Resize((int)Godot.Mesh.ArrayType.Max);
@@ -236,6 +242,7 @@ public partial class TerrainWaterMap : Node3D
         arrays[(int)Godot.Mesh.ArrayType.Normal] = normals;
         arrays[(int)Godot.Mesh.ArrayType.Color] = colors;
         if (uvs != null) arrays[(int)Godot.Mesh.ArrayType.TexUV] = uvs;
+        if (tangents != null) arrays[(int)Godot.Mesh.ArrayType.Tangent] = tangents;
         arrays[(int)Godot.Mesh.ArrayType.Index] = indices;
         var mesh = new ArrayMesh();
         mesh.AddSurfaceFromArrays(Godot.Mesh.PrimitiveType.Triangles, arrays);

@@ -38,6 +38,59 @@ public sealed class GameWindow
     public required float[] WaterVertices { get; init; }
     public required int[] WaterIndices { get; init; }
 
+    /// <summary>
+    /// The water in each one-metre cell, <see cref="SizeM"/> a side, row by row along y. A cell is wet where the
+    /// sheet reaches the ground at any of its half-metre vertices; its level and flow are those at its centre.
+    /// </summary>
+    /// <param name="heights">
+    /// Ground to test against, laid out as <see cref="Heights"/>, for a game that has reshaped it.
+    /// </param>
+    /// <returns>Surface heights, NaN where dry, and flow directions, zero where dry.</returns>
+    public (float[] Levels, Point[] Flow) WaterCells(float[]? heights = null)
+    {
+        heights ??= Heights;
+        var ground = 2 * SizeM + 1;
+        if (heights.Length != ground * ground)
+            throw new ArgumentException("Heights must be laid out as the window's own.", nameof(heights));
+        var side = SizeM + 1;
+        var vertex = new int[side * side];
+        Array.Fill(vertex, -1);
+        for (var i = 0; i < WaterVertices.Length; i += 5)
+            vertex[(int)WaterVertices[i + 2] * side + (int)WaterVertices[i]] = i;
+
+        var levels = new float[SizeM * SizeM];
+        Array.Fill(levels, float.NaN);
+        var flow = new Point[SizeM * SizeM];
+        for (var row = 0; row < SizeM; row++)
+            for (var col = 0; col < SizeM; col++)
+            {
+                var first = row * side + col;
+                int nw = vertex[first], ne = vertex[first + 1], sw = vertex[first + side], se = vertex[first + side + 1];
+                // The sheet's two triangles, as WaterMesh splits the cell; both lie on the diagonal from nw to se.
+                bool upper = nw >= 0 && ne >= 0 && se >= 0, lower = nw >= 0 && se >= 0 && sw >= 0;
+                var reached = false;
+                for (var z = 0; z <= 2 && !reached; z++)
+                    for (var x = 0; x <= 2 && !reached; x++)
+                    {
+                        float across = x * .5f, down = z * .5f, water;
+                        if (upper && down <= across)
+                            water = (1 - across) * WaterVertices[nw + 1] + (across - down) * WaterVertices[ne + 1] +
+                                down * WaterVertices[se + 1];
+                        else if (lower && down >= across)
+                            water = (1 - down) * WaterVertices[nw + 1] + across * WaterVertices[se + 1] +
+                                (down - across) * WaterVertices[sw + 1];
+                        else continue;
+                        // Ground that only just meets the sheet counts as wet.
+                        reached = heights[(2 * row + z) * ground + 2 * col + x] <= water + .002f;
+                    }
+                if (!reached) continue;
+                float Centre(int value) => (WaterVertices[nw + value] + WaterVertices[se + value]) / 2;
+                levels[row * SizeM + col] = Centre(1);
+                flow[row * SizeM + col] = new(Centre(3), Centre(4));
+            }
+        return (levels, flow);
+    }
+
     private sealed record Channel(Point[] Xy, double[] Stage, double[] Width, double[] Depth, int Downstream,
         bool IntoLake, bool FromLake);
 

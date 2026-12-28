@@ -73,6 +73,27 @@ public class WindowTests
             window.WaterVertices[5 * window.WaterIndices[i] + 2]);
     }
 
+    [Fact]
+    public void Water_cells_follow_the_river_and_the_ground_given()
+    {
+        var window = GameWindow.Cut(Plain(), new SeededRandom(1), 64, Feature.River, roughness: 0);
+        var side = 2 * window.SizeM + 1;
+
+        var (levels, flow) = window.WaterCells();
+
+        var column = Enumerable.Range(0, window.SizeM).Select(row => row * window.SizeM + 32).ToArray();
+        var wet = column.Where(i => !float.IsNaN(levels[i])).ToArray();
+        Assert.InRange(wet.Length, 9, 13); // the 10 m river, and the cells its banks cross
+        Assert.All(wet, i => Assert.Equal(1, Math.Abs(flow[i].X), 3));
+        var middle = wet[wet.Length / 2];
+        var bed = window.Heights[(2 * (middle / window.SizeM) + 1) * side + 65];
+        Assert.InRange(levels[middle] - bed, .7f, .9f);
+        Assert.True(float.IsNaN(levels[column[0]]));
+
+        var (raised, _) = window.WaterCells(window.Heights.Select(h => h + 2).ToArray());
+        Assert.All(raised, level => Assert.True(float.IsNaN(level)));
+    }
+
     /// <summary>A lake at 3 m around a river, held by a slide at x = 320.</summary>
     private static Landscape Dammed(Func<double, double, bool> sill, double width = 10, double depth = .8)
     {
